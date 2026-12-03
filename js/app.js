@@ -172,7 +172,7 @@
         '<div class="metric"><div class="label">待办</div><div class="value">' + tasks.length + '</div></div>' +
         '<div class="metric"><div class="label">速记</div><div class="value">' + notes.length + '</div></div>' +
         '<div class="metric"><div class="label">支出</div><div class="value big">¥' + todaySum.toFixed(2) + '</div>' +
-          '<div class="label">今日支出</div><div class="row"><span class="muted">本月 ¥' + monthSum.toFixed(2) + '</span></div></div>' +
+          '<div class="label">今日支出</div><div class="row"><span class="muted">本月支出 ¥' + monthSum.toFixed(2) + '</span></div></div>' +
       '</div>' +
       '<div style="height:18px"></div>' +
       '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">今日任务' + (todayTasks.length ? ' · ' + todayTasks.length + ' 项' : '') + '</h3>' +
