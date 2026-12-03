@@ -39,8 +39,8 @@
       '<div class="card"><h3 style="margin:0 0 10px;font-size:15px">常用网址</h3>' +
       (links.length ? '<div class="link-grid">' + links.map(l =>
         '<div class="link-card">' +
-        '<div class="link-title"><a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.title) + '</a></div>' +
-        '<div class="link-url">' + esc(l.url).slice(0, 100) + '</div>' +
+        '<div class="link-title"><a href="' + esc(safeUrl(l.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(l.title) + '</a></div>' +
+        '<div class="link-url">' + esc(safeUrl(l.url)).slice(0, 100) + '</div>' +
         ((l.tags && l.tags.length) ? '<div class="link-tags">' + l.tags.map(t => '<span class="tag">#' + esc(t) + '</span>').join(' ') + '</div>' : '') +
         '<div class="link-actions"><button type="button" class="btn btn-quiet" data-edit="' + esc(l.id) + '">编辑</button>' +
         '<button type="button" class="btn btn-quiet btn-danger" data-del="' + esc(l.id) + '">删除</button></div>' +

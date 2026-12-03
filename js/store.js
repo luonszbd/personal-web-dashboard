@@ -98,7 +98,13 @@
       }));
       const settings = { ...base.settings, ...(data.settings || {}) };
       const visible = Array.isArray(settings.visibleModules) ? settings.visibleModules : base.settings.visibleModules;
-      settings.visibleModules = base.settings.visibleModules.filter(id => ['habits', 'projects', 'resources', 'links'].includes(id) || visible.includes(id));
+      // 老数据没有 P1 模块字段，说明生成于这些模块之前：恢复全部默认显隐。
+      // 已有 P1 字段的数据则尊重用户此前的模块显隐选择。
+      const legacy = ['habits', 'projects', 'resources', 'links']
+        .every(key => !Array.isArray(data[key]));
+      settings.visibleModules = legacy
+        ? base.settings.visibleModules.slice()
+        : base.settings.visibleModules.filter(id => visible.includes(id));
       return {
         version: SCHEMA_VERSION,
         tasks: norm(data.tasks).map(t => ({ description: '', endAt: null, projectId: null, ...t })),

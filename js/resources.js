@@ -57,7 +57,7 @@
       '<div style="height:10px"></div>' +
       (list.length ? list.map(r =>
         '<div class="resource-row" data-id="' + esc(r.id) + '">' +
-        '<div class="resource-main"><a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.title) + '</a>' +
+        '<div class="resource-main"><a href="' + esc(safeUrl(r.url)) + '" target="_blank" rel="noopener noreferrer">' + esc(r.title) + '</a>' +
         '<div class="resource-meta">' + esc(r.url).slice(0, 100) + '</div>' +
         ((r.tags && r.tags.length) ? '<div class="resource-tags">' + r.tags.map(t => '<span class="tag">#' + esc(t) + '</span>').join(' ') + '</div>' : '') +
         '</div>' +
