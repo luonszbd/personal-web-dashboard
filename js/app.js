@@ -5,6 +5,10 @@
   const $ = id => document.getElementById(id);
   const store = new WB.Store();
   const storage = new WB.Storage();
+  // 供页内 AI 助手复用同一状态实例与提示通道
+  WB.store = store;
+  WB.storage = storage;
+  WB.toast = toast;
 
   const MODULES = [
     { id: 'overview', name: '总览' },

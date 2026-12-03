@@ -1,0 +1,5 @@
+appId: wbapp_opszXA0pDfg8lpfQas8PNe
+name: 个人工作台
+localDir: E:\dashboard
+appType: web
+entryHtml: index.html

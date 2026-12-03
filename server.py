@@ -2,6 +2,8 @@ import json
 import os
 import re
 import sys
+import time
+import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -10,7 +12,12 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 DATA_FILE = DATA_DIR / "data.json"
 DEFAULT_VAULT_DIR = ROOT / "obsidian-vault"
+AGENT_DIR = ROOT / ".workbuddy" / "agent"
+AGENT_INBOX = AGENT_DIR / "inbox"
+AGENT_OUTBOX = AGENT_DIR / "outbox"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+AGENT_INBOX.mkdir(parents=True, exist_ok=True)
+AGENT_OUTBOX.mkdir(parents=True, exist_ok=True)
 
 MONTH_RE = re.compile(r"^\d{4}-\d{2}\.md$")
 
@@ -243,8 +250,40 @@ class Handler(SimpleHTTPRequestHandler):
             "vaults": vaults,
         }
 
+    def agent_inbox(self):
+        items = []
+        for f in sorted(AGENT_INBOX.glob("*.json")):
+            try:
+                items.append(json.loads(f.read_text(encoding="utf-8")))
+            except Exception:
+                continue
+        return items
+
+    def agent_outbox(self, task_id):
+        if not re.fullmatch(r"[a-f0-9]{12}", task_id or ""):
+            return {"status": "invalid"}
+        out = AGENT_OUTBOX / (task_id + ".json")
+        if out.exists():
+            try:
+                return json.loads(out.read_text(encoding="utf-8"))
+            except Exception:
+                return {"status": "invalid"}
+        inbox = AGENT_INBOX / (task_id + ".json")
+        if inbox.exists():
+            return {"status": "pending"}
+        return {"status": "not_found"}
+
     def do_GET(self):
         path = urlsplit(self.path).path
+        parts = urlsplit(self.path)
+        if path == "/api/agent/inbox":
+            self._json({"ok": True, "items": self.agent_inbox()})
+            return
+        if path == "/api/agent/outbox":
+            from urllib.parse import parse_qs
+            q = parse_qs(parts.query)
+            self._json({"ok": True, **self.agent_outbox((q.get("id") or [""])[0])})
+            return
         if path == "/api/obsidian/status":
             self._json({"ok": True, **self.obsidian_status()})
             return
@@ -258,6 +297,50 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == "/api/agent/inbox":
+            try:
+                payload = self._read_json()
+                command = str(payload.get("command") or "").strip()
+                if not command or len(command) > 2000:
+                    raise ValueError("指令不能为空且不能超过 2000 字")
+                task_id = uuid.uuid4().hex[:12]
+                item = {
+                    "id": task_id,
+                    "command": command,
+                    "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+                    "status": "pending"
+                }
+                (AGENT_INBOX / (task_id + ".json")).write_text(
+                    json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._json({"ok": True, "id": task_id})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            return
+        if path == "/api/agent/outbox":
+            try:
+                payload = self._read_json()
+                task_id = str(payload.get("id") or "")
+                status = str(payload.get("status") or "")
+                if not re.fullmatch(r"[a-f0-9]{12}", task_id) or status not in ("done", "failed"):
+                    raise ValueError("无效的回写参数")
+                result = {
+                    "id": task_id,
+                    "status": status,
+                    "result": str(payload.get("result") or ""),
+                    "error": str(payload.get("error") or ""),
+                    "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+                }
+                (AGENT_OUTBOX / (task_id + ".json")).write_text(
+                    json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+                inbox = AGENT_INBOX / (task_id + ".json")
+                if inbox.exists():
+                    item = json.loads(inbox.read_text(encoding="utf-8"))
+                    item["status"] = status
+                    inbox.write_text(json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._json({"ok": True})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            return
         if path == "/api/state":
             try:
                 data = self._read_json()
