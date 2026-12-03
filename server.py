@@ -2,8 +2,10 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import uuid
+from datetime import date, datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -11,11 +13,13 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 DATA_FILE = DATA_DIR / "data.json"
+SUMMARY_DIR = DATA_DIR / "summaries"
 DEFAULT_VAULT_DIR = ROOT / "obsidian-vault"
 AGENT_DIR = ROOT / ".workbuddy" / "agent"
 AGENT_INBOX = AGENT_DIR / "inbox"
 AGENT_OUTBOX = AGENT_DIR / "outbox"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+SUMMARY_DIR.mkdir(parents=True, exist_ok=True)
 AGENT_INBOX.mkdir(parents=True, exist_ok=True)
 AGENT_OUTBOX.mkdir(parents=True, exist_ok=True)
 
@@ -91,6 +95,275 @@ def save_data(data):
     tmp = DATA_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(DATA_FILE)
+
+
+# ===== 每日总结（22:00 自动生成） =====
+# 数据范围：任务与日程、速记笔记、记账支出。
+# 结构：分类分组 + 时间线一览（混合结构）。
+# 输出：Obsidian Markdown（工作台/总结/YYYY-MM-DD.md）+ 结构化记录（data/summaries/YYYY-MM-DD.json）+ 总览页卡片。
+# 失败处理：自动重试 1 次；仍失败则降级保存原始数据快照（snapshot-*.json），不影响正常数据保存。
+
+
+def write_json_atomic(path, obj):
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _d(v):
+    return str(v or "")[:10]
+
+
+def _hm(v):
+    s = str(v or "")
+    return s[11:16] if len(s) >= 16 else ""
+
+
+def _parse_dt(v):
+    """解析时间字段；createdAt 为 UTC ISO（带 Z），换算到本地时区后再取日期/时刻。"""
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        s2 = s[:-1] + "+00:00" if s.endswith("Z") else s
+        dt = datetime.fromisoformat(s2)
+    except Exception:
+        try:
+            dt = datetime.fromisoformat(s.replace(" ", "T"))
+        except Exception:
+            return None
+    return dt.astimezone() if dt.tzinfo is not None else dt
+
+
+def _d(v):
+    dt = _parse_dt(v)
+    return dt.strftime("%Y-%m-%d") if dt else str(v or "")[:10]
+
+
+def _hm(v):
+    dt = _parse_dt(v)
+    return dt.strftime("%H:%M") if dt else ""
+
+
+def collect_activities(data, date_str):
+    """收集指定日期的活动：任务与日程、速记、记账。只读，不修改 data。"""
+    tasks = [t for t in (data.get("tasks") or []) if not t.get("deletedAt")]
+    notes = [n for n in (data.get("notes") or []) if not n.get("deletedAt")]
+    expenses = [e for e in (data.get("expenses") or []) if not e.get("deletedAt")]
+
+    def prio(t):
+        return {"high": "高", "mid": "中", "low": "低"}.get(t.get("priority") or "mid", "中")
+
+    def task_line(t):
+        span = _hm(t.get("startAt")) + ("–" + _hm(t.get("endAt")) if t.get("endAt") else "")
+        head = (span + " " if span else "") + str(t.get("title") or "（无标题）")
+        extra = []
+        if t.get("priority") in ("high", "low"):
+            extra.append("优先级：" + prio(t))
+        if t.get("description"):
+            desc = str(t.get("description")).split("\n")[0]
+            extra.append(desc[:40])
+        return head + (("（" + "；".join(extra) + "）") if extra else "")
+
+    new_tasks = [t for t in tasks if _d(t.get("createdAt")) == date_str]
+    done_tasks = [t for t in tasks if t.get("status") == "done" and _d(t.get("updatedAt")) == date_str]
+    changed_tasks = [t for t in tasks
+                     if _d(t.get("updatedAt")) == date_str
+                     and _d(t.get("createdAt")) != date_str
+                     and t.get("status") != "done"]
+    scheduled = [t for t in tasks if _d(t.get("startAt")) == date_str]
+    scheduled.sort(key=lambda t: str(t.get("startAt") or ""))
+
+    day_notes = [n for n in notes if _d(n.get("createdAt")) == date_str]
+    day_notes.sort(key=lambda n: str(n.get("createdAt") or ""))
+    day_exp = [e for e in expenses if _d(e.get("date")) == date_str or _d(e.get("createdAt")) == date_str]
+    day_exp.sort(key=lambda e: (_hm(e.get("createdAt")) or _hm(e.get("date")) or ""))
+
+    exp_total = sum(float(e.get("amount") or 0) for e in day_exp)
+    month = date_str[:7]
+    month_total = sum(float(e.get("amount") or 0) for e in expenses if _d(e.get("date"))[:7] == month)
+    cat_totals = {}
+    for e in day_exp:
+        c = str(e.get("category") or "其他")
+        cat_totals[c] = cat_totals.get(c, 0) + float(e.get("amount") or 0)
+
+    # 时间线：按时刻合并三类事件
+    timeline = []
+    for t in scheduled:
+        timeline.append({"time": _hm(t.get("startAt")) or "00:00", "kind": "日程", "text": str(t.get("title") or "")})
+    for t in new_tasks:
+        timeline.append({"time": _hm(t.get("createdAt")) or "00:00", "kind": "新增", "text": str(t.get("title") or "")})
+    for t in done_tasks:
+        timeline.append({"time": _hm(t.get("updatedAt")) or "00:00", "kind": "完成", "text": str(t.get("title") or "")})
+    for n in day_notes:
+        timeline.append({"time": _hm(n.get("createdAt")) or "00:00", "kind": "速记",
+                         "text": str(n.get("content") or "")[:40]})
+    for e in day_exp:
+        timeline.append({"time": _hm(e.get("createdAt")) or "12:00", "kind": "记账",
+                         "text": str(e.get("category") or "") + " ¥" + format(float(e.get("amount") or 0), ".2f") +
+                                 ((" " + str(e.get("note"))) if e.get("note") else "")})
+    timeline.sort(key=lambda x: x["time"])
+
+    return {
+        "tasksNew": [task_line(t) for t in new_tasks],
+        "tasksDone": [task_line(t) for t in done_tasks],
+        "tasksChanged": [task_line(t) for t in changed_tasks],
+        "scheduled": [task_line(t) for t in scheduled],
+        "notes": [{"time": _hm(n.get("createdAt")), "content": str(n.get("content") or ""),
+                   "tags": n.get("tags") or []} for n in day_notes],
+        "expenses": [{"time": _hm(e.get("createdAt")) or _d(e.get("date")), "category": str(e.get("category") or "其他"),
+                      "amount": float(e.get("amount") or 0), "note": str(e.get("note") or "")} for e in day_exp],
+        "counts": {
+            "tasksNew": len(new_tasks), "tasksDone": len(done_tasks), "tasksChanged": len(changed_tasks),
+            "scheduled": len(scheduled), "notes": len(day_notes), "expenses": len(day_exp),
+            "expenseToday": round(exp_total, 2), "expenseMonth": round(month_total, 2)
+        },
+        "catTotals": {k: round(v, 2) for k, v in sorted(cat_totals.items(), key=lambda kv: -kv[1])},
+        "timeline": timeline
+    }
+
+
+def render_summary_markdown(date_str, act, generated_at):
+    c = act["counts"]
+    lines = ["# " + date_str + " 每日总结", "",
+             "> 由工作台自动生成于 " + generated_at, "",
+             "## 概览",
+             "- 任务与日程：新增 " + str(c["tasksNew"]) + " · 完成 " + str(c["tasksDone"]) +
+             " · 变动 " + str(c["tasksChanged"]) + " · 今日日程 " + str(c["scheduled"]),
+             "- 速记：" + str(c["notes"]) + " 条",
+             "- 支出：今日 ¥" + format(c["expenseToday"], ".2f") + " · 本月 ¥" + format(c["expenseMonth"], ".2f"),
+             ""]
+    lines += ["## 任务与日程", ""]
+    if act["scheduled"]:
+        lines += ["### 今日日程"] + ["- " + x for x in act["scheduled"]] + [""]
+    if act["tasksNew"]:
+        lines += ["### 新增任务"] + ["- " + x for x in act["tasksNew"]] + [""]
+    if act["tasksDone"]:
+        lines += ["### 已完成"] + ["- " + x for x in act["tasksDone"]] + [""]
+    if act["tasksChanged"]:
+        lines += ["### 有变动"] + ["- " + x for x in act["tasksChanged"]] + [""]
+    if not (act["scheduled"] or act["tasksNew"] or act["tasksDone"] or act["tasksChanged"]):
+        lines += ["- 今日无任务变动", ""]
+    lines += ["## 速记笔记", ""]
+    if act["notes"]:
+        for n in act["notes"]:
+            tags = (" " + " ".join("#" + str(t) for t in n["tags"])) if n["tags"] else ""
+            lines.append("- " + (n["time"] + " " if n["time"] else "") + n["content"].replace("\n", " ") + tags)
+        lines.append("")
+    else:
+        lines += ["- 今日无速记", ""]
+    lines += ["## 记账支出", ""]
+    if act["expenses"]:
+        lines += ["| 时间 | 分类 | 金额 | 备注 |", "| --- | --- | --- | --- |"]
+        for e in act["expenses"]:
+            lines.append("| " + e["time"] + " | " + e["category"] + " | ¥" + format(e["amount"], ".2f") +
+                         " | " + e["note"].replace("|", "\\|").replace("\n", " ") + " |")
+        lines.append("")
+        if act["catTotals"]:
+            lines.append("- 分类小计：" + "；".join(
+                k + " ¥" + format(v, ".2f") for k, v in act["catTotals"].items()))
+        lines += ["- 今日合计：¥" + format(c["expenseToday"], ".2f") +
+                  " · 本月合计：¥" + format(c["expenseMonth"], ".2f"), ""]
+    else:
+        lines += ["- 今日无支出", ""]
+    lines += ["## 时间线一览", ""]
+    if act["timeline"]:
+        lines += ["- " + x["time"] + " [" + x["kind"] + "] " + x["text"].replace("\n", " ")
+                  for x in act["timeline"]]
+    else:
+        lines.append("- 今日暂无活动记录")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def summary_record_exists(date_str):
+    return (SUMMARY_DIR / (date_str + ".json")).exists()
+
+
+def load_summary_record(date_str):
+    p = SUMMARY_DIR / (date_str + ".json")
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def run_daily_summary(date_str=None):
+    """生成指定日期总结。失败重试 1 次；仍失败则降级保存数据快照并抛出异常。"""
+    date_str = date_str or date.today().isoformat()
+    last_err = None
+    for attempt in (1, 2):
+        try:
+            data = load_data()
+            act = collect_activities(data, date_str)
+            generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+            markdown = render_summary_markdown(date_str, act, generated_at)
+            record = {"date": date_str, "generatedAt": generated_at, "markdown": markdown, **act}
+            write_json_atomic(SUMMARY_DIR / (date_str + ".json"), record)
+            # 写入 Obsidian（vault 写失败不吞掉 JSON 记录，标记后仍算成功）
+            md_err = None
+            try:
+                out_dir = vault_dir() / "工作台" / "总结"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                (out_dir / (date_str + ".md")).write_text(markdown, encoding="utf-8")
+            except Exception as e:
+                md_err = str(e)
+                record["mdError"] = md_err
+                write_json_atomic(SUMMARY_DIR / (date_str + ".json"), record)
+            append_summary_log({"date": date_str, "status": "ok", "at": datetime.now().isoformat(),
+                                "mdError": md_err})
+            return record
+        except Exception as e:
+            last_err = e
+    # 降级落盘：保存原始数据快照，供后续补生成；绝不影响 data.json
+    try:
+        data = load_data()
+        snap = {
+            "date": date_str,
+            "error": str(last_err),
+            "at": datetime.now().isoformat(),
+            "tasks": [t for t in (data.get("tasks") or []) if not t.get("deletedAt")],
+            "notes": [n for n in (data.get("notes") or []) if not n.get("deletedAt")],
+            "expenses": [e for e in (data.get("expenses") or []) if not e.get("deletedAt")],
+        }
+        write_json_atomic(SUMMARY_DIR / ("snapshot-" + date_str + ".json"), snap)
+    except Exception:
+        pass
+    append_summary_log({"date": date_str, "status": "failed", "error": str(last_err),
+                        "at": datetime.now().isoformat()})
+    raise RuntimeError("每日总结生成失败：" + str(last_err))
+
+
+def append_summary_log(entry):
+    try:
+        log_file = SUMMARY_DIR / "log.json"
+        items = []
+        if log_file.exists():
+            try:
+                items = json.loads(log_file.read_text(encoding="utf-8"))
+            except Exception:
+                items = []
+        items.append(entry)
+        items = items[-200:]
+        write_json_atomic(log_file, items)
+    except Exception:
+        pass
+
+
+def summary_scheduler():
+    """22:00 自动生成；服务在 22:00 后启动则补生成当日总结。幂等。"""
+    while True:
+        try:
+            now = datetime.now()
+            if now.hour >= 22:
+                today = now.strftime("%Y-%m-%d")
+                if not summary_record_exists(today):
+                    run_daily_summary(today)
+        except Exception:
+            pass
+        time.sleep(120)
 
 
 def vault_dir():
@@ -309,6 +582,10 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/mirror/status":
             self._json({"ok": True, "status": mirror_status()})
             return
+        if path == "/api/summary/today":
+            today = date.today().isoformat()
+            self._json({"ok": True, "date": today, "record": load_summary_record(today)})
+            return
         super().do_GET()
 
     def do_POST(self):
@@ -381,6 +658,17 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 self._json({"ok": False, "error": str(e)}, 400)
             return
+        if path == "/api/summary/run":
+            try:
+                payload = self._read_json()
+                day = str(payload.get("date") or "").strip() or date.today().isoformat()
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                    raise ValueError("日期格式应为 YYYY-MM-DD")
+                record = run_daily_summary(day)
+                self._json({"ok": True, "record": record})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 500)
+            return
         self._json({"ok": False, "error": "not found"}, 404)
 
     def end_headers(self):
@@ -389,8 +677,21 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    # CLI：python server.py --summary [YYYY-MM-DD] 只生成总结后退出（供定时自动化/补生成调用）
+    if len(sys.argv) > 1 and sys.argv[1] == "--summary":
+        day = sys.argv[2] if len(sys.argv) > 2 else None
+        try:
+            rec = run_daily_summary(day)
+            print(json.dumps({"ok": True, "date": rec["date"],
+                              "counts": rec["counts"]}, ensure_ascii=False))
+            sys.exit(0)
+        except Exception as e:
+            print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+            sys.exit(1)
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+    threading.Thread(target=summary_scheduler, daemon=True).start()
     print(f"Workbench server: http://127.0.0.1:{port}")
     print(f"Data file: {DATA_FILE}")
     print(f"Vault dir: {vault_dir()}")
+    print("Daily summary scheduler: on (22:00)")
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

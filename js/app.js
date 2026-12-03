@@ -333,7 +333,87 @@
       '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">支出摘要</h3>' +
         (cats.length ? cats.map(x => '<div class="cat-row"><span>' + x.c + '</span><div class="bar"><div style="width:' + (monthSum ? Math.round(x.v / monthSum * 100) : 0) + '%"></div></div>' +
           '<span>¥' + x.v.toFixed(2) + '</span></div>').join('') : '<p class="muted">本月暂无支出</p>') +
-      '</div>';
+      '</div>' +
+      '<div style="height:14px"></div>' +
+      '<div class="card sum-card" id="sum-card"><h3 style="margin:0 0 8px;font-size:15px">今日总结</h3>' +
+        '<div id="sum-body"><p class="muted">读取中…</p></div></div>';
+    loadSummaryCard();
+  }
+
+  function sumItem(text) {
+    return '<li>' + esc(String(text)) + '</li>';
+  }
+
+  function loadSummaryCard() {
+    const body = $('sum-body');
+    if (!body) return;
+    fetch('/api/summary/today', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(out => {
+        const rec = out && out.record;
+        if (!rec) {
+          body.innerHTML = '<p class="muted">今日总结将于 22:00 自动生成。</p>' +
+            '<button type="button" class="btn btn-primary" id="sum-run">立即生成</button>';
+          $('sum-run').onclick = runSummaryNow;
+          return;
+        }
+        const c = rec.counts || {};
+        const det = (title, inner) => inner
+          ? '<details class="sum-sec"><summary>' + title + '</summary><ul>' + inner + '</ul></details>'
+          : '';
+        body.innerHTML =
+          '<div class="sum-overview">' +
+            '<span>任务 新增 ' + (c.tasksNew || 0) + ' · 完成 ' + (c.tasksDone || 0) + ' · 日程 ' + (c.scheduled || 0) + '</span>' +
+            '<span>速记 ' + (c.notes || 0) + ' 条</span>' +
+            '<span>支出 ¥' + Number(c.expenseToday || 0).toFixed(2) + ' <span class="muted">本月 ¥' + Number(c.expenseMonth || 0).toFixed(2) + '</span></span>' +
+          '</div>' +
+          det('任务与日程', [].concat(
+            (rec.scheduled || []).map(x => '【日程】' + x),
+            (rec.tasksNew || []).map(x => '【新增】' + x),
+            (rec.tasksDone || []).map(x => '【完成】' + x),
+            (rec.tasksChanged || []).map(x => '【变动】' + x)
+          ).map(sumItem).join('')) +
+          det('速记笔记', (rec.notes || []).map(n =>
+            sumItem((n.time ? n.time + ' ' : '') + n.content + ((n.tags && n.tags.length) ? ' ' + n.tags.map(t => '#' + t).join(' ') : ''))
+          ).join('')) +
+          det('记账支出', (rec.expenses || []).map(e =>
+            sumItem((e.time ? e.time + ' ' : '') + e.category + ' ¥' + Number(e.amount).toFixed(2) + (e.note ? ' · ' + e.note : ''))
+          ).join('') + ((rec.catTotals && Object.keys(rec.catTotals).length)
+            ? '<li class="muted">分类小计：' + esc(Object.keys(rec.catTotals).map(k => k + ' ¥' + Number(rec.catTotals[k]).toFixed(2)).join('；')) + '</li>'
+            : '')) +
+          det('时间线一览', (rec.timeline || []).map(x =>
+            sumItem(x.time + ' [' + x.kind + '] ' + x.text)
+          ).join('')) +
+          '<p class="muted sum-meta">生成于 ' + esc(rec.generatedAt || '') +
+          ' · 文档已写入 Obsidian（工作台/总结/）</p>' +
+          '<button type="button" class="btn btn-quiet" id="sum-run">重新生成</button>';
+        $('sum-run').onclick = runSummaryNow;
+      })
+      .catch(() => {
+        body.innerHTML = '<p class="muted">总结服务不可用（本地服务未运行）。</p>';
+      });
+  }
+
+  function runSummaryNow() {
+    const btn = $('sum-run');
+    if (btn) { btn.disabled = true; btn.textContent = '生成中…'; }
+    fetch('/api/summary/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    })
+      .then(r => r.json())
+      .then(out => {
+        if (out && out.ok) { toast('今日总结已生成'); loadSummaryCard(); }
+        else {
+          toast('生成失败：' + ((out && out.error) || '未知错误'));
+          if (btn) { btn.disabled = false; btn.textContent = '立即生成'; }
+        }
+      })
+      .catch(e => {
+        toast('生成失败：' + e.message);
+        if (btn) { btn.disabled = false; btn.textContent = '立即生成'; }
+      });
   }
 
   function renderSettings() {

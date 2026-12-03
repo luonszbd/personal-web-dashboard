@@ -347,7 +347,10 @@
     page.querySelectorAll('[data-check]').forEach(b => b.onclick = () => {
       store.update(st => {
         const t = st.tasks.find(x => x.id === b.dataset.check);
-        if (t) t.status = t.status === 'done' ? 'open' : 'done';
+        if (t) {
+          t.status = t.status === 'done' ? 'open' : 'done';
+          t.updatedAt = new Date().toISOString();
+        }
       });
       renderTasks(page, store);
     });
@@ -435,7 +438,8 @@
               title, description: desc,
               priority: overlay.querySelector('#tf-priority').value,
               projectId: overlay.querySelector('#tf-project').value || null,
-              startAt, endAt
+              startAt, endAt,
+              updatedAt: new Date().toISOString()
             });
           }
         } else {
