@@ -335,6 +335,9 @@
             store.state = migrated;
             store.notify();
           } else toast('数据由更新版本创建，已按只读方式加载');
+        } else {
+          // 首次启动：服务端还没有数据文件，使用默认空状态进入应用。
+          store.setState(WB.defaultState());
         }
       } catch (e) {
         toast('读取失败：' + e.message);
