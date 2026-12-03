@@ -15,6 +15,7 @@
     { id: 'habits', name: '习惯打卡' },
     { id: 'projects', name: '项目追踪' },
     { id: 'resources', name: '文献资料' },
+    { id: 'links', name: '快捷导航' },
     { id: 'settings', name: '设置' }
   ];
 
@@ -316,6 +317,7 @@
     else if (currentRoute === 'habits') WB.Habits.renderHabits($('page'), store);
     else if (currentRoute === 'projects') WB.Projects.renderProjects($('page'), store);
     else if (currentRoute === 'resources') WB.Resources.renderResources($('page'), store);
+    else if (currentRoute === 'links') WB.Links.renderLinks($('page'), store);
     else $('page').innerHTML = '<h2 class="page-title">' + MODULES.find(m => m.id === currentRoute).name + '</h2>' +
       '<div class="placeholder card">' + PLACEHOLDERS[currentRoute] + '</div>';
   }
@@ -414,6 +416,8 @@
       $('page').querySelector('#project-name')?.focus();
     } else if (currentRoute === 'resources') {
       $('page').querySelector('#res-title')?.focus();
+    } else if (currentRoute === 'links') {
+      $('page').querySelector('#link-title')?.focus();
     } else WB.Tasks.quickAdd('overview', store, () => render());
   };
   $('btn-search').onclick = openSearch;

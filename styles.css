@@ -220,6 +220,14 @@ button { font: inherit; }
 .resource-main a:hover { text-decoration: underline; }
 .resource-meta { font-size: 11px; color: var(--fg-muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-tags { margin-top: 5px; }
+.link-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.link-card { padding: 14px; border: 0.5px solid var(--border); border-radius: 10px; background: var(--card); min-width: 0; }
+.link-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-title a { color: var(--primary); text-decoration: none; }
+.link-title a:hover { text-decoration: underline; }
+.link-url { font-size: 11px; color: var(--fg-muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-tags { margin-top: 8px; }
+.link-actions { display: flex; gap: 8px; margin-top: 10px; }
 @media (max-width: 768px) {
   .sidebar { width: 100%; height: auto; position: static; flex-direction: row; align-items: center; padding: 10px; border-right: 0; border-bottom: 0.5px solid var(--border); }
   .brand { padding: 0 10px 0 4px; }
@@ -238,4 +246,5 @@ button { font: inherit; }
   .habit-days { gap: 4px; }
   .habit-day { min-height: 46px; }
   .resource-row { grid-template-columns: 1fr; gap: 8px; }
+  .link-grid { grid-template-columns: 1fr; }
 }

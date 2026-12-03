@@ -20,12 +20,13 @@
       habitLogs: [],
       projects: [],
       resources: [],
+      links: [],
       settings: {
         theme: 'light',
         dataDir: 'E:/dashboard/data',
         vaultDir: 'E:/dashboard/obsidian-vault',
         vaultName: 'obsidian-vault',
-        visibleModules: ['overview', 'calendar', 'tasks', 'notes', 'expenses', 'habits', 'projects', 'resources', 'settings'],
+        visibleModules: ['overview', 'calendar', 'tasks', 'notes', 'expenses', 'habits', 'projects', 'resources', 'links', 'settings'],
         searchScope: ['tasks', 'notes', 'expenses'],
         a11y: { keyboard: true, highContrast: false }
       }
@@ -97,7 +98,7 @@
       }));
       const settings = { ...base.settings, ...(data.settings || {}) };
       const visible = Array.isArray(settings.visibleModules) ? settings.visibleModules : base.settings.visibleModules;
-      settings.visibleModules = base.settings.visibleModules.filter(id => ['habits', 'projects', 'resources'].includes(id) || visible.includes(id));
+      settings.visibleModules = base.settings.visibleModules.filter(id => ['habits', 'projects', 'resources', 'links'].includes(id) || visible.includes(id));
       return {
         version: SCHEMA_VERSION,
         tasks: norm(data.tasks).map(t => ({ description: '', endAt: null, projectId: null, ...t })),
@@ -107,6 +108,7 @@
         habitLogs: norm(data.habitLogs).map(l => ({ habitId: '', date: '', done: false, ...l })),
         projects: norm(data.projects).map(p => ({ stage: '构思', nextStep: '', status: 'active', ...p })),
         resources: norm(data.resources).map(r => ({ tags: [], status: 'unread', ...r })),
+        links: norm(data.links).map(l => ({ tags: [], ...l })),
         settings
       };
     }

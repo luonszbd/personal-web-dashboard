@@ -24,12 +24,13 @@ def default_data():
         "habitLogs": [],
         "projects": [],
         "resources": [],
+        "links": [],
         "settings": {
             "theme": "light",
             "dataDir": str(DATA_DIR),
             "vaultDir": str(DEFAULT_VAULT_DIR),
             "vaultName": "obsidian-vault",
-            "visibleModules": ["overview", "calendar", "tasks", "notes", "expenses", "habits", "projects", "resources", "settings"],
+            "visibleModules": ["overview", "calendar", "tasks", "notes", "expenses", "habits", "projects", "resources", "links", "settings"],
             "searchScope": ["tasks", "notes", "expenses"],
             "a11y": {"keyboard": True, "highContrast": False},
         },
@@ -44,7 +45,7 @@ def load_data():
     try:
         data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
         defaults = default_data()
-        for key in ("tasks", "notes", "expenses", "habits", "habitLogs", "projects", "resources"):
+        for key in ("tasks", "notes", "expenses", "habits", "habitLogs", "projects", "resources", "links"):
             if not isinstance(data.get(key), list):
                 data[key] = []
         settings = data.get("settings")
@@ -56,7 +57,7 @@ def load_data():
         if not isinstance(visible, list):
             visible = defaults["settings"]["visibleModules"]
         else:
-            visible = [m for m in defaults["settings"]["visibleModules"] if m in ("habits", "projects", "resources") or m in visible]
+            visible = [m for m in defaults["settings"]["visibleModules"] if m in ("habits", "projects", "resources", "links") or m in visible]
         settings["visibleModules"] = visible
         data["settings"] = settings
         return data
