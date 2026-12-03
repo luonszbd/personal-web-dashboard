@@ -14,12 +14,14 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 DATA_FILE = DATA_DIR / "data.json"
 SUMMARY_DIR = DATA_DIR / "summaries"
+AI_HOT_DIR = DATA_DIR / "ai-hot"
 DEFAULT_VAULT_DIR = ROOT / "obsidian-vault"
 AGENT_DIR = ROOT / ".workbuddy" / "agent"
 AGENT_INBOX = AGENT_DIR / "inbox"
 AGENT_OUTBOX = AGENT_DIR / "outbox"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SUMMARY_DIR.mkdir(parents=True, exist_ok=True)
+AI_HOT_DIR.mkdir(parents=True, exist_ok=True)
 AGENT_INBOX.mkdir(parents=True, exist_ok=True)
 AGENT_OUTBOX.mkdir(parents=True, exist_ok=True)
 
@@ -352,6 +354,37 @@ def append_summary_log(entry):
         pass
 
 
+# ===== AI 热榜（每日 08:00 检索前一日十大热门） =====
+# 记录由定时自动化写入 data/ai-hot/YYYY-MM-DD.json；
+# 文档镜像写入 obsidian-vault/工作台/AI热榜/YYYY-MM-DD.md。
+
+
+def ai_hot_dates():
+    dates = []
+    for f in AI_HOT_DIR.glob("????-??-??.json"):
+        dates.append(f.stem)
+    dates.sort(reverse=True)
+    return dates
+
+
+def load_ai_hot(day):
+    p = AI_HOT_DIR / (day + ".json")
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def ai_hot_payload(day=None):
+    dates = ai_hot_dates()
+    if not day:
+        day = dates[0] if dates else ""
+    record = load_ai_hot(day) if day else None
+    return {"date": day, "dates": dates, "record": record}
+
+
 def summary_scheduler():
     """22:00 自动生成；服务在 22:00 后启动则补生成当日总结。幂等。"""
     while True:
@@ -585,6 +618,12 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/summary/today":
             today = date.today().isoformat()
             self._json({"ok": True, "date": today, "record": load_summary_record(today)})
+            return
+        if path == "/api/ai-hot":
+            from urllib.parse import parse_qs
+            q = parse_qs(urlsplit(self.path).query)
+            day = (q.get("date") or [""])[0]
+            self._json({"ok": True, **ai_hot_payload(day)})
             return
         super().do_GET()
 

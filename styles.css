@@ -621,3 +621,42 @@ button { font: inherit; }
   word-break: break-all;
 }
 .sum-meta { font-size: 11.5px; margin: 10px 0 8px; }
+
+/* ===== AI 热榜 ===== */
+.aihot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.aihot-item {
+  display: flex;
+  gap: 12px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.aihot-item:last-child { border-bottom: none; }
+.aihot-rank {
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14px;
+  background: rgba(62, 207, 185, .16);
+  color: var(--primary);
+}
+.aihot-item:nth-child(1) .aihot-rank,
+.aihot-item:nth-child(2) .aihot-rank,
+.aihot-item:nth-child(3) .aihot-rank {
+  background: var(--primary);
+  color: #fff;
+}
+.aihot-main { flex: 1; min-width: 0; }
+.aihot-title { font-size: 14px; font-weight: 600; color: var(--fg); line-height: 1.5; }
+.aihot-title .tag { margin-left: 6px; font-weight: 500; }
+.aihot-summary { font-size: 12.5px; color: var(--fg-muted); margin-top: 4px; line-height: 1.6; }
+.aihot-src { font-size: 11.5px; margin-top: 5px; }
+.aihot-src a { color: var(--primary); text-decoration: none; }
+.aihot-src a:hover { text-decoration: underline; }

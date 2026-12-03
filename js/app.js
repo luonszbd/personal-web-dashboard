@@ -20,6 +20,7 @@
     { id: 'projects', name: '项目追踪' },
     { id: 'resources', name: '文献资料' },
     { id: 'links', name: '快捷导航' },
+    { id: 'aihot', name: 'AI 热榜' },
     { id: 'settings', name: '设置' }
   ];
 
@@ -548,6 +549,7 @@
     else if (currentRoute === 'projects') WB.Projects.renderProjects($('page'), store);
     else if (currentRoute === 'resources') WB.Resources.renderResources($('page'), store);
     else if (currentRoute === 'links') WB.Links.renderLinks($('page'), store);
+    else if (currentRoute === 'aihot') WB.AiHot.renderAiHot($('page'), store);
     else $('page').innerHTML = '<h2 class="page-title">' + MODULES.find(m => m.id === currentRoute).name + '</h2>' +
       '<div class="placeholder card">' + PLACEHOLDERS[currentRoute] + '</div>';
   }
