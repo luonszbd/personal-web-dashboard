@@ -172,7 +172,11 @@ button { font: inherit; }
 
 /* Q 版 3D 吉祥物点缀 */
 .mascot-wrap { display: flex; justify-content: center; padding-top: 6px; }
-.mascot { width: 76px; height: 76px; animation: mascot-bob 3.2s ease-in-out infinite alternate; filter: drop-shadow(0 0 10px rgba(143,217,198,.18)); }
+.mascot {
+  width: 82px; height: 82px; object-fit: contain; display: block;
+  animation: mascot-bob 3.2s ease-in-out infinite alternate;
+  filter: drop-shadow(0 4px 10px rgba(5,8,20,.42)) drop-shadow(0 0 10px rgba(143,217,198,.16));
+}
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .topbar {
