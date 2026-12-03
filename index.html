@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>个人工作台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app" class="app" hidden>
+  <aside id="sidebar" class="sidebar">
+    <div class="brand">个人工作台</div>
+    <nav id="nav" class="nav" aria-label="主导航"></nav>
+    <div class="side-bottom">
+      <button id="btn-obsidian" class="btn btn-quiet" type="button">打开 Obsidian</button>
+      <div id="storage-state" class="storage-state"></div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="date" id="today"></div>
+      <div class="summary" id="summary"></div>
+      <div class="actions">
+        <button id="btn-search" class="btn btn-quiet" type="button">搜索</button>
+        <button id="btn-quick" class="btn btn-primary" type="button">快捷添加</button>
+      </div>
+    </header>
+    <main id="page" class="page" tabindex="-1"></main>
+  </div>
+</div>
+
+<div id="onboarding" class="overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="onb-title">
+    <h2 id="onb-title">首次启动</h2>
+    <p class="muted">数据只存本机，不上传。请选择数据存放方式。</p>
+    <div class="modal-actions">
+      <button id="onb-authorize" class="btn btn-primary" type="button">授权本地目录</button>
+      <button id="onb-import" class="btn" type="button">导入已有 JSON</button>
+      <button id="onb-demo" class="btn btn-quiet" type="button">先体验（内存模式）</button>
+    </div>
+    <p id="onb-msg" class="msg" role="status"></p>
+    <p id="onb-tip" class="tip" hidden></p>
+  </div>
+</div>
+
+<div id="search-modal" class="overlay" hidden>
+  <div class="modal search-modal" role="dialog" aria-modal="true" aria-labelledby="search-title">
+    <h2 id="search-title">全局搜索</h2>
+    <input id="search-input" type="search" placeholder="搜索任务、速记、记账…">
+    <div id="search-results" class="search-results"></div>
+    <div class="modal-actions"><button id="search-close" class="btn btn-quiet" type="button">关闭</button></div>
+  </div>
+</div>
+
+<div id="confirm-modal" class="overlay" hidden>
+  <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-msg">
+    <p id="confirm-msg" class="msg" style="margin:0 0 18px"></p>
+    <div class="modal-actions">
+      <button id="confirm-cancel" class="btn btn-quiet" type="button">取消</button>
+      <button id="confirm-ok" class="btn btn-danger" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<input id="file-input" type="file" accept="application/json,.json" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/store.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/tasks.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/expenses.js"></script>
+<script src="js/habits.js"></script>
+<script src="js/projects.js"></script>
+<script src="js/resources.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,429 @@
+(function () {
+  'use strict';
+
+  const WB = window.WB;
+  const $ = id => document.getElementById(id);
+  const store = new WB.Store();
+  const storage = new WB.Storage();
+
+  const MODULES = [
+    { id: 'overview', name: '总览' },
+    { id: 'calendar', name: '日历课表' },
+    { id: 'tasks', name: '今日任务' },
+    { id: 'notes', name: '快速速记' },
+    { id: 'expenses', name: '记账速记' },
+    { id: 'habits', name: '习惯打卡' },
+    { id: 'projects', name: '项目追踪' },
+    { id: 'resources', name: '文献资料' },
+    { id: 'settings', name: '设置' }
+  ];
+
+  const PLACEHOLDERS = {
+    calendar: '日历课表将在第 3 步实现',
+    tasks: '今日任务列表将在第 3 步实现',
+    notes: '快速速记将在第 4 步实现',
+    expenses: '记账速记将在第 4 步实现'
+  };
+
+  let currentRoute = 'overview';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.hidden = true; }, 2600);
+  }
+
+  function askConfirm(message) {
+    return new Promise(resolve => {
+      const box = $('confirm-modal');
+      $('confirm-msg').textContent = message;
+      box.hidden = false;
+      const onKey = e => { if (e.key === 'Escape') finish(false); };
+      const finish = value => {
+        document.removeEventListener('keydown', onKey);
+        $('confirm-ok').onclick = null;
+        $('confirm-cancel').onclick = null;
+        box.hidden = true;
+        resolve(value);
+      };
+      $('confirm-ok').onclick = () => finish(true);
+      $('confirm-cancel').onclick = () => finish(false);
+      document.addEventListener('keydown', onKey);
+      $('confirm-ok').focus();
+    });
+  }
+  WB.confirm = askConfirm;
+
+  function openSearch() {
+    const box = $('search-modal');
+    box.hidden = false;
+    const input = $('search-input');
+    input.value = '';
+    renderSearchResults('');
+    input.focus();
+  }
+
+  function closeSearch() {
+    $('search-modal').hidden = true;
+  }
+
+  function renderSearchResults(query) {
+    const s = store.getState();
+    const scope = s.settings.searchScope || [];
+    const q = query.trim().toLowerCase();
+    const results = [];
+    if (scope.includes('tasks')) {
+      active(s.tasks).forEach(t => {
+        const hay = (String(t.title || '') + ' ' + String(t.description || '')).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '任务', text: t.title, detail: (t.startAt || '').slice(0, 16).replace('T', ' '), route: 'calendar' });
+      });
+    }
+    if (scope.includes('notes')) {
+      active(s.notes).forEach(n => {
+        const hay = (String(n.content || '') + ' ' + (n.tags || []).join(' ')).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '速记', text: n.content, detail: (n.createdAt || '').slice(0, 16).replace('T', ' '), route: 'notes' });
+      });
+    }
+    if (scope.includes('expenses')) {
+      active(s.expenses).forEach(e => {
+        const hay = (String(e.category || '') + ' ' + String(e.note || '') + ' ' + e.amount).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '记账', text: e.category + ' ¥' + Number(e.amount).toFixed(2), detail: e.date + (e.note ? ' · ' + e.note : ''), route: 'expenses' });
+      });
+    }
+    $('search-results').innerHTML = results.length
+      ? results.slice(0, 50).map(r =>
+          '<div class="search-result" data-goto="' + r.route + '"><strong>[' + r.kind + ']</strong> ' +
+          esc(r.text).slice(0, 80) + '<small>' + esc(r.detail) + '</small></div>'
+        ).join('')
+      : '<p class="muted">无匹配结果</p>';
+    $('search-results').querySelectorAll('[data-goto]').forEach(el => el.onclick = () => {
+      closeSearch();
+      location.hash = '#/' + el.dataset.goto;
+    });
+  }
+
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function sum(list, key) {
+    return list.reduce((a, b) => a + (Number(b[key]) || 0), 0);
+  }
+
+  function active(list) {
+    return (list || []).filter(x => !x.deletedAt);
+  }
+
+  function getRoute() {
+    const h = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
+    return MODULES.some(m => m.id === h) ? h : 'overview';
+  }
+
+  function renderNav() {
+    const visible = store.getState().settings.visibleModules;
+    $('nav').innerHTML = MODULES.map(m => {
+      const on = visible.includes(m.id);
+      const cls = [currentRoute === m.id ? 'active' : '', on ? '' : 'disabled'].filter(Boolean).join(' ');
+      return '<a href="' + (on ? '#/' + m.id : '#') + '" class="' + cls + '" data-route="' + m.id + '">' + m.name + '</a>';
+    }).join('');
+  }
+
+  function renderTopbar() {
+    const s = store.getState();
+    const d = new Date();
+    const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
+    $('today').textContent = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + week;
+    $('summary').textContent = '待办 ' + active(s.tasks).filter(t => t.status !== 'done').length + ' 项';
+    document.documentElement.setAttribute('data-theme', s.settings.theme || 'light');
+    const st = $('storage-state');
+    st.textContent = storage.mode === 'server'
+      ? '本地服务模式：自动保存'
+      : (storage.blockReason === 'sandbox' ? '预览模式：不支持目录授权' : '内存模式：请导出备份');
+  }
+
+  function renderOverview() {
+    const s = store.getState();
+    const tasks = active(s.tasks).filter(t => t.status !== 'done');
+    const notes = active(s.notes).slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const expenses = active(s.expenses);
+    const today = todayStr();
+    const month = today.slice(0, 7);
+    const monthList = expenses.filter(e => String(e.date).slice(0, 7) === month);
+    const todaySum = sum(expenses.filter(e => e.date === today), 'amount');
+    const monthSum = sum(monthList, 'amount');
+    const todayTasks = tasks.filter(t => (t.startAt || '').slice(0, 10) <= today)
+      .sort((a, b) => (a.startAt || '').localeCompare(b.startAt || ''));
+    const cats = ['餐饮', '学习', '交通', '生活', '其他']
+      .map(c => ({ c, v: sum(monthList.filter(e => e.category === c), 'amount') }))
+      .filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+    $('page').innerHTML =
+      '<h2 class="page-title">总览</h2>' +
+      '<div class="grid grid-3">' +
+        '<div class="metric"><div class="label">待办</div><div class="value">' + tasks.length + '</div></div>' +
+        '<div class="metric"><div class="label">速记</div><div class="value">' + notes.length + '</div></div>' +
+        '<div class="metric"><div class="label">支出</div><div class="value big">¥' + todaySum.toFixed(2) + '</div>' +
+          '<div class="label">今日支出</div><div class="row"><span class="muted">本月 ¥' + monthSum.toFixed(2) + '</span></div></div>' +
+      '</div>' +
+      '<div style="height:18px"></div>' +
+      '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">今日任务' + (todayTasks.length ? ' · ' + todayTasks.length + ' 项' : '') + '</h3>' +
+        (todayTasks.length ? todayTasks.slice(0, 5).map(t => {
+          const overdue = (t.startAt || '').slice(0, 10) < today;
+          return '<div class="row"><span>' + (overdue ? '<span class="tag p-high">逾期</span> ' : '') + esc(t.title) + '</span>' +
+            '<span class="tag p-' + (t.priority || 'mid') + '">' + esc(t.priority === 'high' ? '高' : t.priority === 'low' ? '低' : '中') + '</span></div>';
+        }).join('') : '<p class="muted">暂无任务</p>') +
+      '</div>' +
+      '<div style="height:14px"></div>' +
+      '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">最近速记</h3>' +
+        (notes.length ? notes.slice(0, 3).map(n => '<div class="row"><span>' + esc(n.content).slice(0, 60) + '</span><span class="muted">' + esc((n.createdAt || '').slice(11, 16)) + '</span></div>').join('')
+          : '<p class="muted">暂无速记</p>') +
+      '</div>' +
+      '<div style="height:14px"></div>' +
+      '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">支出摘要</h3>' +
+        (cats.length ? cats.map(x => '<div class="cat-row"><span>' + x.c + '</span><div class="bar"><div style="width:' + (monthSum ? Math.round(x.v / monthSum * 100) : 0) + '%"></div></div>' +
+          '<span>¥' + x.v.toFixed(2) + '</span></div>').join('') : '<p class="muted">本月暂无支出</p>') +
+      '</div>';
+  }
+
+  function renderSettings() {
+    const state = store.getState();
+    const s = state.settings;
+    const deleted = {
+      tasks: (state.tasks || []).filter(x => x.deletedAt),
+      notes: (state.notes || []).filter(x => x.deletedAt),
+      expenses: (state.expenses || []).filter(x => x.deletedAt)
+    };
+    const delCount = deleted.tasks.length + deleted.notes.length + deleted.expenses.length;
+    $('page').innerHTML =
+      '<h2 class="page-title">设置</h2>' +
+      '<div class="card">' +
+        '<h3 style="margin:0 0 10px;font-size:15px">外观</h3>' +
+        '<div class="field"><label>主题</label><select id="set-theme"><option value="light"' + (s.theme === 'light' ? ' selected' : '') + '>明亮</option><option value="dark"' + (s.theme === 'dark' ? ' selected' : '') + '>暗色</option></select></div>' +
+        '<h3 style="margin:18px 0 10px;font-size:15px">模块显隐</h3>' +
+        '<div class="check-list">' + MODULES.map(m =>
+          '<label class="check-item"><input type="checkbox" data-module="' + m.id + '"' + (s.visibleModules.includes(m.id) ? ' checked' : '') + '> ' + m.name + '</label>'
+        ).join('') + '</div>' +
+        '<h3 style="margin:18px 0 10px;font-size:15px">搜索范围（P2）</h3>' +
+        '<div class="check-list">' + [['tasks','任务'],['notes','速记'],['expenses','记账']].map(([k,n]) =>
+          '<label class="check-item"><input type="checkbox" data-scope="' + k + '"' + ((s.searchScope || []).includes(k) ? ' checked' : '') + '> ' + n + '</label>'
+        ).join('') + '</div>' +
+      '</div>' +
+      '<div style="height:14px"></div>' +
+      '<div class="card">' +
+        '<h3 style="margin:0 0 10px;font-size:15px">Obsidian</h3>' +
+        '<div class="field"><label>库名称（用于跳转）</label><input id="set-vaultname" value="' + esc(s.vaultName) + '"></div>' +
+        '<div class="row"><span>Markdown 镜像</span><span id="set-mirror-status" class="muted">读取中…</span></div>' +
+        '<div class="row"><span>重建 Markdown 镜像</span><button id="set-rebuild" class="btn" type="button">重建</button></div>' +
+        '<p class="muted" style="font-size:12px;margin:8px 0 0">速记与记账自动写入 E:/dashboard/obsidian-vault/工作台/；data.json 仍是唯一事实源。</p>' +
+      '</div>' +
+      '<div style="height:14px"></div>' +
+      '<div class="card">' +
+        '<h3 style="margin:0 0 10px;font-size:15px">数据管理</h3>' +
+        '<div class="row"><span>导出 JSON</span><button id="set-export" class="btn" type="button">导出</button></div>' +
+        '<div class="row"><span>导入 JSON</span><button id="set-import" class="btn" type="button">选择文件</button></div>' +
+        '<div class="row"><span>回收站（' + delCount + ' 项）</span><button id="set-trash" class="btn" type="button">查看</button></div>' +
+        '<div class="row"><span>清空所有数据</span><button id="set-clear" class="btn btn-danger" type="button">清空</button></div>' +
+      '</div>' +
+      '<div id="trash-panel" class="card" style="margin-top:14px" hidden></div>';
+
+    $('set-theme').onchange = e => store.update(st => { st.settings.theme = e.target.value; });
+    $('set-vaultname').onchange = e => store.update(st => { st.settings.vaultName = e.target.value; });
+    $('page').querySelectorAll('[data-module]').forEach(cb => cb.onchange = () => {
+      store.update(st => {
+        st.settings.visibleModules = MODULES.filter(m => $('page').querySelector('[data-module="' + m.id + '"]').checked).map(m => m.id);
+      });
+    });
+    $('page').querySelectorAll('[data-scope]').forEach(cb => cb.onchange = () => {
+      store.update(st => {
+        st.settings.searchScope = [['tasks','任务'],['notes','速记'],['expenses','记账']]
+          .filter(([k]) => $('page').querySelector('[data-scope="' + k + '"]').checked).map(([k]) => k);
+      });
+    });
+    async function refreshMirrorStatus() {
+      const el = $('set-mirror-status');
+      if (!el) return;
+      const st = storage.mirrorStatus ? await storage.mirrorStatus() : null;
+      el.textContent = st
+        ? st.vaultDir + ' · 速记 ' + st.notes + ' 个月 / 记账 ' + st.expenses + ' 个月'
+        : '不可用（未连接本地服务）';
+    }
+    refreshMirrorStatus();
+    $('set-export').onclick = () => { storage.exportJSON(store.getState()); toast('已导出 JSON'); };
+    $('set-import').onclick = () => $('file-input').click();
+    $('set-rebuild').onclick = async () => {
+      if (!await askConfirm('将覆盖 vault 中对应 Markdown 文件，确认重建？')) return;
+      try {
+        const r = await storage.rebuildMarkdown(store.getState());
+        toast(r ? '镜像已重建：速记 ' + r.notes + ' 个月 / 记账 ' + r.expenses + ' 个月' : '镜像不可用');
+        refreshMirrorStatus();
+      } catch (e) { toast('重建失败：' + e.message); }
+    };
+    $('set-trash').onclick = () => {
+      const panel = $('trash-panel');
+      panel.hidden = !panel.hidden;
+      if (panel.hidden) return;
+      const sections = [
+        ['任务', deleted.tasks, 'tasks'],
+        ['速记', deleted.notes, 'notes'],
+        ['记账', deleted.expenses, 'expenses']
+      ];
+      panel.innerHTML = '<h3 style="margin:0 0 10px;font-size:15px">回收站</h3>' +
+        sections.map(([name, list, key]) =>
+          '<div style="margin-bottom:12px"><strong>' + name + '（' + list.length + '）</strong>' +
+          (list.length ? list.map(x =>
+            '<div class="row"><span>' + esc(x.title || x.content || (x.category + ' ¥' + Number(x.amount).toFixed(2))) + '</span>' +
+            '<span><button type="button" class="btn btn-quiet" data-restore="' + key + ':' + esc(x.id) + '">恢复</button>' +
+            '<button type="button" class="btn btn-quiet btn-danger" data-purge="' + key + ':' + esc(x.id) + '">彻底删除</button></span></div>'
+          ).join('') : '<div class="muted">无</div>') + '</div>'
+        ).join('');
+      panel.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => {
+        const [key, id] = b.dataset.restore.split(':');
+        store.update(st => { const x = st[key].find(y => y.id === id); if (x) x.deletedAt = null; });
+        renderSettings();
+      });
+      panel.querySelectorAll('[data-purge]').forEach(b => b.onclick = async () => {
+        if (!await askConfirm('彻底删除？不可恢复。')) return;
+        const [key, id] = b.dataset.purge.split(':');
+        store.update(st => { st[key] = st[key].filter(y => y.id !== id); });
+        renderSettings();
+      });
+    };
+    $('set-clear').onclick = async () => {
+      if (!await askConfirm('确认清空所有数据？此操作不可撤销。')) return;
+      store.setState(WB.defaultState());
+      toast('数据已清空');
+    };
+  }
+
+  function render() {
+    currentRoute = getRoute();
+    renderNav();
+    renderTopbar();
+    if (currentRoute === 'overview') renderOverview();
+    else if (currentRoute === 'settings') renderSettings();
+    else if (currentRoute === 'calendar') WB.Tasks.renderCalendar($('page'), store);
+    else if (currentRoute === 'tasks') WB.Tasks.renderTasks($('page'), store);
+    else if (currentRoute === 'notes') WB.Notes.renderNotes($('page'), store, storage);
+    else if (currentRoute === 'expenses') WB.Expenses.renderExpenses($('page'), store, storage);
+    else if (currentRoute === 'habits') WB.Habits.renderHabits($('page'), store);
+    else if (currentRoute === 'projects') WB.Projects.renderProjects($('page'), store);
+    else if (currentRoute === 'resources') WB.Resources.renderResources($('page'), store);
+    else $('page').innerHTML = '<h2 class="page-title">' + MODULES.find(m => m.id === currentRoute).name + '</h2>' +
+      '<div class="placeholder card">' + PLACEHOLDERS[currentRoute] + '</div>';
+  }
+
+  async function boot() {
+    store.storage = storage;
+    store.subscribe(() => { renderTopbar(); renderNav(); });
+    const r = await storage.restore();
+    if (r.ok) {
+      try {
+        const data = r.data;
+        if (data) {
+          const migrated = store.migrate(data);
+          if (migrated) {
+            store.state = migrated;
+            store.notify();
+          } else toast('数据由更新版本创建，已按只读方式加载');
+        }
+      } catch (e) {
+        toast('读取失败：' + e.message);
+      }
+      start();
+      return;
+    }
+    if (r.reason === 'denied' || storage.blockReason) {
+      start();
+      toast(storage.blockReason === 'sandbox'
+        ? '预览模式：数据暂存内存，可导出备份'
+        : '内存模式：数据暂存，请及时导出备份');
+      return;
+    }
+    $('onboarding').hidden = false;
+    showTip();
+  }
+
+  function showTip() {
+    const reason = storage.blockReason;
+    const tip = $('onb-tip');
+    if (!reason) { tip.hidden = true; return; }
+    if (reason === 'sandbox') {
+      tip.innerHTML = '当前预览环境禁止选择本地目录。请点「先体验」查看界面；如需真实文件读写，用 Edge/Chrome 直接打开 <code>E:/dashboard/index.html</code>。';
+    } else if (reason === 'unsupported') {
+      tip.innerHTML = '当前浏览器不支持本地目录授权（需 Chrome / Edge）。可用「先体验」查看界面，数据请先导出备份。';
+    } else if (reason === 'insecure') {
+      tip.innerHTML = '当前非安全上下文，无法授权本地目录。请用 Edge/Chrome 直接打开文件。';
+    }
+    tip.hidden = false;
+  }
+
+  function start() {
+    $('onboarding').hidden = true;
+    $('app').hidden = false;
+    render();
+  }
+
+  $('onb-authorize').onclick = async () => {
+    try {
+      await storage.authorizeDataDir();
+      store.scheduleSave();
+      start();
+      toast('数据目录已授权');
+    } catch (e) { $('onb-msg').textContent = '授权失败：' + e.message; }
+  };
+  $('onb-import').onclick = () => $('file-input').click();
+  $('onb-demo').onclick = () => { start(); toast('内存模式：请及时导出备份'); };
+
+  $('file-input').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const data = await storage.importJSON(f);
+      const migrated = store.migrate(data);
+      if (!migrated) throw new Error('数据版本高于当前应用');
+      store.setState(migrated);
+      if (storage.mode === 'server') store.scheduleSave();
+      start();
+      toast('导入成功');
+    } catch (err) { toast('导入失败：' + err.message); }
+    e.target.value = '';
+  };
+
+  $('btn-obsidian').onclick = () => {
+    const name = encodeURIComponent(store.getState().settings.vaultName || 'obsidian-vault');
+    location.href = 'obsidian://open?vault=' + name;
+  };
+  $('btn-quick').onclick = () => {
+    if (currentRoute === 'calendar' || currentRoute === 'tasks') {
+      WB.Tasks.quickAdd(currentRoute, store, () => render());
+    } else if (currentRoute === 'notes') {
+      $('page').querySelector('#note-input')?.focus();
+    } else if (currentRoute === 'expenses') {
+      $('page').querySelector('#exp-amount')?.focus();
+    } else if (currentRoute === 'habits') {
+      $('page').querySelector('#habit-name')?.focus();
+    } else if (currentRoute === 'projects') {
+      $('page').querySelector('#project-name')?.focus();
+    } else if (currentRoute === 'resources') {
+      $('page').querySelector('#res-title')?.focus();
+    } else WB.Tasks.quickAdd('overview', store, () => render());
+  };
+  $('btn-search').onclick = openSearch;
+  $('search-input').oninput = e => renderSearchResults(e.target.value);
+  $('search-close').onclick = closeSearch;
+  $('search-modal').onclick = e => { if (e.target.id === 'search-modal') closeSearch(); };
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('search-modal').hidden) closeSearch();
+  });
+
+  window.addEventListener('hashchange', render);
+  boot();
+})();

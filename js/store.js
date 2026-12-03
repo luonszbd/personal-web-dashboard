@@ -1,0 +1,120 @@
+(function (global) {
+  'use strict';
+
+  const SCHEMA_VERSION = 1;
+
+  function uid() {
+    if (global.crypto && typeof global.crypto.randomUUID === 'function') {
+      return global.crypto.randomUUID();
+    }
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function defaultState() {
+    return {
+      version: SCHEMA_VERSION,
+      tasks: [],
+      notes: [],
+      expenses: [],
+      habits: [],
+      habitLogs: [],
+      projects: [],
+      resources: [],
+      settings: {
+        theme: 'light',
+        dataDir: 'E:/dashboard/data',
+        vaultDir: 'E:/dashboard/obsidian-vault',
+        vaultName: 'obsidian-vault',
+        visibleModules: ['overview', 'calendar', 'tasks', 'notes', 'expenses', 'habits', 'projects', 'resources', 'settings'],
+        searchScope: ['tasks', 'notes', 'expenses'],
+        a11y: { keyboard: true, highContrast: false }
+      }
+    };
+  }
+
+  class Store {
+    constructor() {
+      this.state = defaultState();
+      this.listeners = new Set();
+      this.storage = null;
+      this.saveTimer = null;
+      this.saving = false;
+      this.lastError = null;
+    }
+
+    subscribe(fn) {
+      this.listeners.add(fn);
+      return () => this.listeners.delete(fn);
+    }
+
+    notify() {
+      this.listeners.forEach(fn => fn(this.state));
+    }
+
+    getState() {
+      return this.state;
+    }
+
+    setState(next) {
+      this.state = next;
+      this.notify();
+      this.scheduleSave();
+    }
+
+    update(mutator, opts) {
+      mutator(this.state);
+      this.notify();
+      if (!opts || !opts.noSave) this.scheduleSave();
+    }
+
+    scheduleSave() {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => this.flush(), 300);
+    }
+
+    async flush() {
+      if (!this.storage || this.saving) return;
+      this.saving = true;
+      try {
+        await this.storage.writeData(this.state);
+        this.lastError = null;
+      } catch (e) {
+        this.lastError = (e && e.message) || String(e);
+        this.notify();
+      } finally {
+        this.saving = false;
+      }
+    }
+
+    migrate(data) {
+      const base = defaultState();
+      if (!data || typeof data !== 'object') return base;
+      if (data.version > SCHEMA_VERSION) return null;
+      const norm = list => (Array.isArray(list) ? list : []).map(item => ({
+        deletedAt: null,
+        createdAt: new Date().toISOString(),
+        ...item
+      }));
+      const settings = { ...base.settings, ...(data.settings || {}) };
+      const visible = Array.isArray(settings.visibleModules) ? settings.visibleModules : base.settings.visibleModules;
+      settings.visibleModules = base.settings.visibleModules.filter(id => ['habits', 'projects', 'resources'].includes(id) || visible.includes(id));
+      return {
+        version: SCHEMA_VERSION,
+        tasks: norm(data.tasks).map(t => ({ description: '', endAt: null, projectId: null, ...t })),
+        notes: norm(data.notes),
+        expenses: norm(data.expenses),
+        habits: norm(data.habits),
+        habitLogs: norm(data.habitLogs).map(l => ({ habitId: '', date: '', done: false, ...l })),
+        projects: norm(data.projects).map(p => ({ stage: '构思', nextStep: '', status: 'active', ...p })),
+        resources: norm(data.resources).map(r => ({ tags: [], status: 'unread', ...r })),
+        settings
+      };
+    }
+  }
+
+  global.WB = global.WB || {};
+  global.WB.Store = Store;
+  global.WB.defaultState = defaultState;
+  global.WB.uid = uid;
+  global.WB.SCHEMA_VERSION = SCHEMA_VERSION;
+})(window);
