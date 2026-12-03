@@ -486,3 +486,106 @@ button { font: inherit; }
     transition-duration: .01ms !important;
   }
 }
+
+/* ---------- 拖拽 / 粘贴导入 ---------- */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: rgba(8, 12, 26, .72);
+  backdrop-filter: blur(6px);
+}
+.drop-card {
+  padding: 28px 36px;
+  border: 2px dashed var(--primary);
+  border-radius: 20px;
+  background: var(--glass);
+  color: var(--fg);
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
+}
+.drop-card small {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+
+/* ===== 命令面板 ===== */
+.palette-modal {
+  max-width: 520px;
+  padding: 14px;
+}
+.palette-modal input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 15px;
+  outline: none;
+}
+.palette-modal input:focus { border-color: var(--primary); }
+.palette-list {
+  margin-top: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: var(--fg);
+  font-size: 14px;
+}
+.palette-item:hover, .palette-item.active {
+  background: var(--primary-soft, rgba(62, 207, 185, .16));
+}
+.palette-item .pi-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.palette-empty { padding: 18px; text-align: center; color: var(--fg-muted); }
+
+/* ===== 7 日支出趋势 ===== */
+.trend-card svg { display: block; width: 100%; height: auto; }
+.trend-bar { fill: var(--primary); opacity: .78; transition: opacity .15s; }
+.trend-bar:hover { opacity: 1; }
+.trend-label { fill: var(--fg-muted); font-size: 10px; }
+.trend-value { fill: var(--fg); font-size: 10px; font-weight: 600; }
+.trend-grid { stroke: var(--border); stroke-width: .5; }
+
+/* ===== 撤销 toast ===== */
+.toast.toast-undo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.toast-undo button {
+  padding: 3px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--primary);
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.toast-undo button:hover { background: var(--primary-soft, rgba(62, 207, 185, .16)); }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); border: 0;
+}

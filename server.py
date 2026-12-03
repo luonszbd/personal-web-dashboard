@@ -48,7 +48,7 @@ def default_data():
 def load_data():
     if not DATA_FILE.exists():
         data = default_data()
-        DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        save_data(data)
         return data
     try:
         data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
@@ -70,11 +70,27 @@ def load_data():
         data["settings"] = settings
         return data
     except Exception:
+        # 数据损坏：备份原文件再回退默认值，避免静默丢失
+        try:
+            import shutil, datetime
+            backup = DATA_FILE.with_name(DATA_FILE.stem + ".corrupt-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
+            shutil.copy2(DATA_FILE, backup)
+            print("WARN: data.json 损坏，已备份到", backup)
+        except Exception:
+            pass
         return default_data()
 
 
 def save_data(data):
-    DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 防呆：拒绝把非状态载荷（如 {"data": {...}} 包裹层）写成根对象导致清库。
+    if isinstance(data, dict) and "tasks" not in data and isinstance(data.get("data"), dict):
+        data = data["data"]
+    if not isinstance(data, dict) or "tasks" not in data:
+        raise ValueError("invalid state payload: missing 'tasks' key")
+    # 原子写入：先写临时文件再替换，防止写入中途崩溃导致数据损坏
+    tmp = DATA_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(DATA_FILE)
 
 
 def vault_dir():

@@ -100,11 +100,19 @@
     });
     page.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async () => {
       if (!await WB.confirm('删除该文献？')) return;
+      const id = btn.dataset.del;
       store.update(st => {
-        const r = st.resources.find(x => x.id === btn.dataset.del);
+        const r = st.resources.find(x => x.id === id);
         if (r) r.deletedAt = new Date().toISOString();
       });
       renderResources(page, store);
+      WB.toastUndo('文献已删除', () => {
+        store.update(st => {
+          const r = st.resources.find(x => x.id === id);
+          if (r) r.deletedAt = null;
+        });
+        renderResources(page, store);
+      });
     });
   }
 

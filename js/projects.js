@@ -99,11 +99,19 @@
     });
     page.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async () => {
       if (!await WB.confirm('删除该项目？关联任务不会被删除。')) return;
+      const id = btn.dataset.del;
       store.update(st => {
-        const p = st.projects.find(x => x.id === btn.dataset.del);
+        const p = st.projects.find(x => x.id === id);
         if (p) p.deletedAt = new Date().toISOString();
       });
       renderProjects(page, store);
+      WB.toastUndo('项目已删除', () => {
+        store.update(st => {
+          const p = st.projects.find(x => x.id === id);
+          if (p) p.deletedAt = null;
+        });
+        renderProjects(page, store);
+      });
     });
   }
 

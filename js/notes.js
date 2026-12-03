@@ -63,16 +63,24 @@
     page.querySelector('#note-open').onclick = () => {
       const name = encodeURIComponent(store.getState().settings.vaultName || 'obsidian-vault');
       const d = new Date();
-      const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
       location.href = 'obsidian://open?vault=' + name + '&file=' + encodeURIComponent('工作台/速记/' + ym);
     };
     page.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!await WB.confirm('确认删除该速记？')) return;
+      const id = b.dataset.del;
       store.update(st => {
-        const n = st.notes.find(x => x.id === b.dataset.del);
+        const n = st.notes.find(x => x.id === id);
         if (n) n.deletedAt = new Date().toISOString();
       });
       renderNotes(page, store, storage);
+      WB.toastUndo('速记已删除', () => {
+        store.update(st => {
+          const n = st.notes.find(x => x.id === id);
+          if (n) n.deletedAt = null;
+        });
+        renderNotes(page, store, storage);
+      });
     });
   }
 

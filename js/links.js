@@ -91,12 +91,20 @@
     });
     page.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async () => {
       if (!await WB.confirm('删除该网址？')) return;
+      const id = btn.dataset.del;
       store.update(st => {
-        const l = st.links.find(x => x.id === btn.dataset.del);
+        const l = st.links.find(x => x.id === id);
         if (l) l.deletedAt = new Date().toISOString();
       });
-      if (editingId === btn.dataset.del) editingId = null;
+      if (editingId === id) editingId = null;
       renderLinks(page, store);
+      WB.toastUndo('网址已删除', () => {
+        store.update(st => {
+          const l = st.links.find(x => x.id === id);
+          if (l) l.deletedAt = null;
+        });
+        renderLinks(page, store);
+      });
     });
   }
 

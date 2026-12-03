@@ -59,7 +59,7 @@
 
   function localISO(d) {
     return dateStr(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' +
-      String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+      String(d.getMinutes()).padStart(2, '0');
   }
 
   function taskBlock(t, state) {
@@ -71,13 +71,14 @@
     const startH = start.getHours() + start.getMinutes() / 60;
     let endH = end.getHours() + end.getMinutes() / 60;
     const crosses = dateStr(end) !== dd;
-    if (crosses || endH <= startH) endH = 24;
-    const dur = Math.max(1, Math.ceil(endH - startH));
+    if (crosses) endH = 24;
+    // 零时长任务保持原位，仅给最小可见高度，不再撑成全天块
+    const dur = endH > startH ? endH - startH : 0.25;
     return {
       task: t,
       dayIdx,
       top: startH * ROW_H,
-      height: dur * ROW_H - 2,
+      height: Math.max(18, dur * ROW_H - 2),
       crosses,
       done: t.status === 'done',
       priority: t.priority || 'mid'
@@ -166,8 +167,22 @@
     if (!mobileDay || !dates.some(d => dateStr(d) === mobileDay)) {
       mobileDay = dates.some(d => dateStr(d) === today) ? today : dateStr(dates[0]);
     }
-    const tasks = activeTasks(state);
-    const blocks = layoutBlocks(tasks.map(t => taskBlock(t, state)).filter(Boolean).map(b => {
+    const weekFrom = dateStr(dates[0]);
+    const weekTo = dateStr(dates[6]);
+    // 只渲染当前显示周的任务。不同周的同一星期不能叠进同一列，
+    // 否则会出现同一时段重复方块和半宽窄条。
+    const tasks = activeTasks(state).filter(t => {
+      const d = parseLocal(t.startAt);
+      return d && weekFrom <= dateStr(d) && dateStr(d) <= weekTo;
+    });
+    const seen = new Set();
+    const blocks = layoutBlocks(tasks.map(t => taskBlock(t, state)).filter(b => {
+      if (!b) return false;
+      const key = [b.dayIdx, b.task.startAt, b.task.endAt, b.task.title].join('|');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map(b => {
       b.expanded = expandedDays.has(dateStr(dates[b.dayIdx]));
       return b;
     }));
@@ -195,7 +210,7 @@
         const cls = ['cal-task', 'p-' + b.priority, b.done ? 'done' : ''].filter(Boolean).join(' ');
         cols += '<button type="button" class="' + cls + '" data-id="' + esc(t.id) + '" ' +
           'style="top:' + b.top + 'px;height:' + b.height + 'px;left:' + b.leftPct + '%;width:' + b.widthPct + '%">' +
-          '<span class="cal-task-time">' + fmtTime(t.startAt) + '</span> <span class="cal-task-title">' + esc(t.title) + '</span>' +
+          '<span class="cal-task-time">' + fmtTime(t.startAt) + (t.endAt ? '–' + fmtTime(t.endAt) : '') + '</span> <span class="cal-task-title">' + esc(t.title) + '</span>' +
           (t.description ? '<span class="cal-task-desc">' + esc(t.description) + '</span>' : '') +
           (b.crosses ? '<span class="cal-cross">跨日</span>' : '') + '</button>';
       });
@@ -312,11 +327,11 @@
     let rows = tasks.length ? tasks.map(t => {
       const p = t.priority || 'mid';
       return '<div class="task-row" data-id="' + esc(t.id) + '">' +
-        '<button type="button" class="task-check" data-check="' + esc(t.id) + '">' + (t.status === 'done' ? '完成' : '完成') + '</button>' +
+        '<button type="button" class="task-check" data-check="' + esc(t.id) + '">' + (t.status === 'done' ? '撤销' : '完成') + '</button>' +
         '<div class="task-main"><div class="task-title' + (t.status === 'done' ? ' done' : '') + '">' + esc(t.title) + '</div>' +
-        '<div class="task-meta">' + esc((t.startAt || '').slice(0, 10)) + ' ' + fmtTime(t.startAt) + ' · <span class="tag p-' + p + '">' + PRIORITY[p] + '</span>' +
+        '<div class="task-meta">' + esc((t.startAt || '').slice(0, 10)) + ' ' + fmtTime(t.startAt) + (t.endAt ? '–' + fmtTime(t.endAt) : '') + ' · <span class="tag p-' + p + '">' + PRIORITY[p] + '</span>' +
         (t.projectId && projectMap.has(t.projectId) ? ' · <span class="tag">' + esc(projectMap.get(t.projectId)) + '</span>' : '') +
-        (t.description ? ' · ' + esc(t.description).slice(0, 50) : '') + '</div></div>' +
+        (t.description ? ' · ' + esc(String(t.description).slice(0, 50)) : '') + '</div></div>' +
         '<button type="button" class="btn btn-quiet" data-edit="' + esc(t.id) + '">编辑</button>' +
         '<button type="button" class="btn btn-quiet btn-danger" data-del="' + esc(t.id) + '">删除</button></div>';
     }).join('') : '<p class="muted">暂无任务</p>';
@@ -342,11 +357,19 @@
     });
     page.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!await WB.confirm('确认删除该任务？')) return;
+      const id = b.dataset.del;
       store.update(st => {
-        const t = st.tasks.find(x => x.id === b.dataset.del);
+        const t = st.tasks.find(x => x.id === id);
         if (t) t.deletedAt = new Date().toISOString();
       });
       renderTasks(page, store);
+      WB.toastUndo('任务已删除', () => {
+        store.update(st => {
+          const t = st.tasks.find(x => x.id === id);
+          if (t) t.deletedAt = null;
+        });
+        renderTasks(page, store);
+      });
     });
   }
 
@@ -401,8 +424,8 @@
       const msg = overlay.querySelector('#tf-msg');
       if (!title) { msg.textContent = '标题不能为空'; return; }
       if (!date || !st) { msg.textContent = '日期与开始时间必填'; return; }
-      const startAt = date + 'T' + st + ':00';
-      const endAt = en ? date + 'T' + en + ':00' : null;
+      const startAt = date + 'T' + st;
+      const endAt = en ? date + 'T' + en : null;
       if (endAt && en < st) { msg.textContent = '结束时间不能早于开始时间'; return; }
       store.update(s => {
         if (isEdit) {

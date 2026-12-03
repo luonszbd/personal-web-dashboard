@@ -89,11 +89,19 @@
     };
     page.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!await WB.confirm('确认删除该笔支出？')) return;
+      const id = b.dataset.del;
       store.update(st => {
-        const e = st.expenses.find(x => x.id === b.dataset.del);
+        const e = st.expenses.find(x => x.id === id);
         if (e) e.deletedAt = new Date().toISOString();
       });
       renderExpenses(page, store, storage);
+      WB.toastUndo('支出已删除', () => {
+        store.update(st => {
+          const e = st.expenses.find(x => x.id === id);
+          if (e) e.deletedAt = null;
+        });
+        renderExpenses(page, store, storage);
+      });
     });
   }
 

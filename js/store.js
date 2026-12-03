@@ -27,7 +27,7 @@
         vaultDir: 'E:/dashboard/obsidian-vault',
         vaultName: 'obsidian-vault',
         visibleModules: ['overview', 'calendar', 'tasks', 'notes', 'expenses', 'habits', 'projects', 'resources', 'links', 'settings'],
-        searchScope: ['tasks', 'notes', 'expenses'],
+        searchScope: ['tasks', 'notes', 'expenses', 'habits', 'projects', 'resources', 'links'],
         a11y: { keyboard: true, highContrast: false }
       }
     };
@@ -41,6 +41,7 @@
       this.saveTimer = null;
       this.saving = false;
       this.lastError = null;
+      this._lastSavedJSON = null;
     }
 
     subscribe(fn) {
@@ -75,9 +76,12 @@
 
     async flush() {
       if (!this.storage || this.saving) return;
+      const json = JSON.stringify(this.state);
+      if (json === this._lastSavedJSON) return;
       this.saving = true;
       try {
         await this.storage.writeData(this.state);
+        this._lastSavedJSON = json;
         this.lastError = null;
       } catch (e) {
         this.lastError = (e && e.message) || String(e);
@@ -107,7 +111,9 @@
         : base.settings.visibleModules.filter(id => visible.includes(id));
       return {
         version: SCHEMA_VERSION,
-        tasks: norm(data.tasks).map(t => ({ description: '', endAt: null, projectId: null, ...t })),
+        tasks: (global.WB && global.WB.Schedule && global.WB.Schedule.normalizeTasks
+          ? global.WB.Schedule.normalizeTasks(norm(data.tasks))
+          : norm(data.tasks)).map(t => ({ description: '', endAt: null, projectId: null, ...t })),
         notes: norm(data.notes),
         expenses: norm(data.expenses),
         habits: norm(data.habits),

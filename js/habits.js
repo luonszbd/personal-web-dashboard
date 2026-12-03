@@ -112,11 +112,19 @@
     });
     page.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async () => {
       if (!await WB.confirm('删除该习惯？打卡记录会保留但不再显示。')) return;
+      const id = btn.dataset.del;
       store.update(st => {
-        const h = st.habits.find(x => x.id === btn.dataset.del);
+        const h = st.habits.find(x => x.id === id);
         if (h) h.deletedAt = new Date().toISOString();
       });
       renderHabits(page, store);
+      WB.toastUndo('习惯已删除', () => {
+        store.update(st => {
+          const h = st.habits.find(x => x.id === id);
+          if (h) h.deletedAt = null;
+        });
+        renderHabits(page, store);
+      });
     });
   }
 

@@ -41,10 +41,33 @@
   function toast(msg) {
     const el = $('toast');
     el.textContent = msg;
+    el.className = 'toast';
     el.hidden = false;
     clearTimeout(toast._t);
     toast._t = setTimeout(() => { el.hidden = true; }, 2600);
   }
+
+  function toastUndo(msg, undoFn) {
+    const el = $('toast');
+    el.className = 'toast toast-undo';
+    el.innerHTML = '';
+    const span = document.createElement('span');
+    span.textContent = msg;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = '撤销';
+    btn.onclick = () => {
+      clearTimeout(toast._t);
+      el.hidden = true;
+      undoFn();
+    };
+    el.appendChild(span);
+    el.appendChild(btn);
+    el.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.hidden = true; }, 5000);
+  }
+  WB.toastUndo = toastUndo;
 
   function askConfirm(message) {
     return new Promise(resolve => {
@@ -103,10 +126,34 @@
         if (!q || hay.includes(q)) results.push({ kind: '记账', text: e.category + ' ¥' + Number(e.amount).toFixed(2), detail: e.date + (e.note ? ' · ' + e.note : ''), route: 'expenses' });
       });
     }
+    if (scope.includes('habits')) {
+      active(s.habits).forEach(h => {
+        const hay = (String(h.name || '') + ' ' + String(h.note || '')).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '习惯', text: h.name, detail: h.note || '习惯打卡', route: 'habits' });
+      });
+    }
+    if (scope.includes('projects')) {
+      active(s.projects).forEach(p => {
+        const hay = (String(p.name || '') + ' ' + String(p.note || '')).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '项目', text: p.name, detail: p.status || p.note || '项目追踪', route: 'projects' });
+      });
+    }
+    if (scope.includes('resources')) {
+      active(s.resources).forEach(r => {
+        const hay = (String(r.title || '') + ' ' + String(r.note || '') + ' ' + String(r.tags || '')).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '文献', text: r.title, detail: r.note || '文献资料', route: 'resources' });
+      });
+    }
+    if (scope.includes('links')) {
+      active(s.links).forEach(l => {
+        const hay = (String(l.title || '') + ' ' + String(l.url || '') + ' ' + String(l.note || '')).toLowerCase();
+        if (!q || hay.includes(q)) results.push({ kind: '导航', text: l.title, detail: l.url || '快捷导航', route: 'links' });
+      });
+    }
     $('search-results').innerHTML = results.length
       ? results.slice(0, 50).map(r =>
           '<div class="search-result" data-goto="' + r.route + '"><strong>[' + r.kind + ']</strong> ' +
-          esc(r.text).slice(0, 80) + '<small>' + esc(r.detail) + '</small></div>'
+          esc(String(r.text).slice(0, 80)) + '<small>' + esc(r.detail) + '</small></div>'
         ).join('')
       : '<p class="muted">无匹配结果</p>';
     $('search-results').querySelectorAll('[data-goto]').forEach(el => el.onclick = () => {
@@ -118,6 +165,74 @@
   function todayStr() {
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // ===== 命令面板（Ctrl+K） =====
+  const PALETTE_COMMANDS = [
+    { label: '总览', hint: '模块', run: () => { location.hash = '#/overview'; } },
+    { label: '日历课表', hint: '模块', run: () => { location.hash = '#/calendar'; } },
+    { label: '今日任务', hint: '模块', run: () => { location.hash = '#/tasks'; } },
+    { label: '快速速记', hint: '模块', run: () => { location.hash = '#/notes'; } },
+    { label: '记账速记', hint: '模块', run: () => { location.hash = '#/expenses'; } },
+    { label: '习惯打卡', hint: '模块', run: () => { location.hash = '#/habits'; } },
+    { label: '项目追踪', hint: '模块', run: () => { location.hash = '#/projects'; } },
+    { label: '文献资料', hint: '模块', run: () => { location.hash = '#/resources'; } },
+    { label: '快捷导航', hint: '模块', run: () => { location.hash = '#/links'; } },
+    { label: '设置', hint: '模块', run: () => { location.hash = '#/settings'; } },
+    { label: '新建任务', hint: '操作', run: () => WB.Tasks.quickAdd(currentRoute, store, () => render()) },
+    { label: '新建速记', hint: '操作', run: () => { location.hash = '#/notes'; setTimeout(() => $('page').querySelector('#note-input')?.focus(), 80); } },
+    { label: '记一笔', hint: '操作', run: () => { location.hash = '#/expenses'; setTimeout(() => $('page').querySelector('#exp-amount')?.focus(), 80); } },
+    { label: 'AI 助手', hint: '操作', run: () => WB.Assistant && WB.Assistant.open() },
+    { label: '全局搜索', hint: '操作', run: openSearch },
+    { label: '切换主题', hint: '操作', run: () => {
+      const cur = store.getState().settings.theme || 'light';
+      store.update(st => { st.settings.theme = cur === 'light' ? 'dark' : 'light'; });
+      render();
+    } },
+    { label: '导出数据', hint: '操作', run: () => { storage.exportJSON(store.getState()); toast('已导出 JSON'); } }
+  ];
+  let paletteIndex = 0;
+
+  function openPalette() {
+    $('palette-modal').hidden = false;
+    const input = $('palette-input');
+    input.value = '';
+    paletteIndex = 0;
+    renderPalette('');
+    input.focus();
+  }
+
+  function closePalette() {
+    $('palette-modal').hidden = true;
+  }
+
+  function paletteMatches(q) {
+    const s = q.trim().toLowerCase();
+    return PALETTE_COMMANDS.filter(c => !s || c.label.toLowerCase().includes(s) || c.hint.includes(s));
+  }
+
+  function renderPalette(q) {
+    const list = paletteMatches(q);
+    if (paletteIndex >= list.length) paletteIndex = 0;
+    $('palette-list').innerHTML = list.length
+      ? list.map((c, i) =>
+          '<div class="palette-item' + (i === paletteIndex ? ' active' : '') + '" data-idx="' + i + '" role="option">' +
+          esc(c.label) + '<span class="pi-hint">' + esc(c.hint) + '</span></div>'
+        ).join('')
+      : '<div class="palette-empty">无匹配命令</div>';
+    $('palette-list').querySelectorAll('.palette-item').forEach(el => {
+      el.onclick = () => { closePalette(); list[Number(el.dataset.idx)].run(); };
+    });
+  }
+
+  function paletteKey(e) {
+    const list = paletteMatches($('palette-input').value);
+    if (e.key === 'ArrowDown') { e.preventDefault(); paletteIndex = Math.min(paletteIndex + 1, list.length - 1); renderPalette($('palette-input').value); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); paletteIndex = Math.max(paletteIndex - 1, 0); renderPalette($('palette-input').value); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (list[paletteIndex]) { closePalette(); list[paletteIndex].run(); }
+    } else if (e.key === 'Escape') closePalette();
   }
 
   function sum(list, key) {
@@ -170,6 +285,27 @@
     const cats = ['餐饮', '学习', '交通', '生活', '其他']
       .map(c => ({ c, v: sum(monthList.filter(e => e.category === c), 'amount') }))
       .filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+    // 7 日支出趋势
+    const days7 = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      days7.push({ ds, label: (d.getMonth() + 1) + '/' + d.getDate(), v: sum(expenses.filter(e => e.date === ds), 'amount') });
+    }
+    const maxV = Math.max(...days7.map(x => x.v), 1);
+    const chartW = 420, chartH = 90, barGap = 8;
+    const barW = (chartW - barGap * 8) / 7;
+    const trendSvg = '<svg viewBox="0 -14 ' + chartW + ' ' + (chartH + 42) + '" role="img" aria-label="近7日支出趋势">' +
+      days7.map((x, i) => {
+        const h = x.v > 0 ? Math.max(3, x.v / maxV * chartH) : 2;
+        const bx = barGap + i * (barW + barGap);
+        const by = chartH - h;
+        return '<rect class="trend-bar" x="' + bx + '" y="' + by + '" width="' + barW + '" height="' + h + '" rx="3"><title>' + x.label + ' ¥' + x.v.toFixed(2) + '</title></rect>' +
+          (x.v > 0 ? '<text class="trend-value" x="' + (bx + barW / 2) + '" y="' + (by - 4) + '" text-anchor="middle">' + x.v.toFixed(0) + '</text>' : '') +
+          '<text class="trend-label" x="' + (bx + barW / 2) + '" y="' + (chartH + 16) + '" text-anchor="middle">' + x.label + '</text>';
+      }).join('') +
+      '<line class="trend-grid" x1="0" y1="' + chartH + '" x2="' + chartW + '" y2="' + chartH + '"/></svg>';
     $('page').innerHTML =
       '<h2 class="page-title">总览</h2>' +
       '<div class="grid grid-3">' +
@@ -179,6 +315,8 @@
           '<div class="label">今日支出</div><div class="row"><span class="muted">本月支出 ¥' + monthSum.toFixed(2) + '</span></div></div>' +
       '</div>' +
       '<div style="height:18px"></div>' +
+      '<div class="card trend-card"><h3 style="margin:0 0 8px;font-size:15px">近 7 日支出趋势</h3>' + trendSvg + '</div>' +
+      '<div style="height:14px"></div>' +
       '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">今日任务' + (todayTasks.length ? ' · ' + todayTasks.length + ' 项' : '') + '</h3>' +
         (todayTasks.length ? todayTasks.slice(0, 5).map(t => {
           const overdue = (t.startAt || '').slice(0, 10) < today;
@@ -188,7 +326,7 @@
       '</div>' +
       '<div style="height:14px"></div>' +
       '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">最近速记</h3>' +
-        (notes.length ? notes.slice(0, 3).map(n => '<div class="row"><span>' + esc(n.content).slice(0, 60) + '</span><span class="muted">' + esc((n.createdAt || '').slice(11, 16)) + '</span></div>').join('')
+        (notes.length ? notes.slice(0, 3).map(n => '<div class="row"><span>' + esc(String(n.content).slice(0, 60)) + '</span><span class="muted">' + esc((n.createdAt || '').slice(11, 16)) + '</span></div>').join('')
           : '<p class="muted">暂无速记</p>') +
       '</div>' +
       '<div style="height:14px"></div>' +
@@ -204,9 +342,13 @@
     const deleted = {
       tasks: (state.tasks || []).filter(x => x.deletedAt),
       notes: (state.notes || []).filter(x => x.deletedAt),
-      expenses: (state.expenses || []).filter(x => x.deletedAt)
+      expenses: (state.expenses || []).filter(x => x.deletedAt),
+      habits: (state.habits || []).filter(x => x.deletedAt),
+      projects: (state.projects || []).filter(x => x.deletedAt),
+      resources: (state.resources || []).filter(x => x.deletedAt),
+      links: (state.links || []).filter(x => x.deletedAt)
     };
-    const delCount = deleted.tasks.length + deleted.notes.length + deleted.expenses.length;
+    const delCount = Object.values(deleted).reduce((a, l) => a + l.length, 0);
     $('page').innerHTML =
       '<h2 class="page-title">设置</h2>' +
       '<div class="card">' +
@@ -216,8 +358,8 @@
         '<div class="check-list">' + MODULES.map(m =>
           '<label class="check-item"><input type="checkbox" data-module="' + m.id + '"' + (s.visibleModules.includes(m.id) ? ' checked' : '') + '> ' + m.name + '</label>'
         ).join('') + '</div>' +
-        '<h3 style="margin:18px 0 10px;font-size:15px">搜索范围（P2）</h3>' +
-        '<div class="check-list">' + [['tasks','任务'],['notes','速记'],['expenses','记账']].map(([k,n]) =>
+        '<h3 style="margin:18px 0 10px;font-size:15px">搜索范围</h3>' +
+        '<div class="check-list">' + [['tasks','任务'],['notes','速记'],['expenses','记账'],['habits','习惯'],['projects','项目'],['resources','文献'],['links','导航']].map(([k,n]) =>
           '<label class="check-item"><input type="checkbox" data-scope="' + k + '"' + ((s.searchScope || []).includes(k) ? ' checked' : '') + '> ' + n + '</label>'
         ).join('') + '</div>' +
       '</div>' +
@@ -248,7 +390,7 @@
     });
     $('page').querySelectorAll('[data-scope]').forEach(cb => cb.onchange = () => {
       store.update(st => {
-        st.settings.searchScope = [['tasks','任务'],['notes','速记'],['expenses','记账']]
+        st.settings.searchScope = [['tasks','任务'],['notes','速记'],['expenses','记账'],['habits','习惯'],['projects','项目'],['resources','文献'],['links','导航']]
           .filter(([k]) => $('page').querySelector('[data-scope="' + k + '"]').checked).map(([k]) => k);
       });
     });
@@ -278,13 +420,17 @@
       const sections = [
         ['任务', deleted.tasks, 'tasks'],
         ['速记', deleted.notes, 'notes'],
-        ['记账', deleted.expenses, 'expenses']
+        ['记账', deleted.expenses, 'expenses'],
+        ['习惯', deleted.habits, 'habits'],
+        ['项目', deleted.projects, 'projects'],
+        ['文献', deleted.resources, 'resources'],
+        ['导航', deleted.links, 'links']
       ];
       panel.innerHTML = '<h3 style="margin:0 0 10px;font-size:15px">回收站</h3>' +
         sections.map(([name, list, key]) =>
           '<div style="margin-bottom:12px"><strong>' + name + '（' + list.length + '）</strong>' +
           (list.length ? list.map(x =>
-            '<div class="row"><span>' + esc(x.title || x.content || (x.category + ' ¥' + Number(x.amount).toFixed(2))) + '</span>' +
+            '<div class="row"><span>' + esc(String(x.title || x.content || x.name || (x.category + ' ¥' + Number(x.amount).toFixed(2))).slice(0, 50)) + '</span>' +
             '<span><button type="button" class="btn btn-quiet" data-restore="' + key + ':' + esc(x.id) + '">恢复</button>' +
             '<button type="button" class="btn btn-quiet btn-danger" data-purge="' + key + ':' + esc(x.id) + '">彻底删除</button></span></div>'
           ).join('') : '<div class="muted">无</div>') + '</div>'
@@ -336,8 +482,7 @@
         if (data) {
           const migrated = store.migrate(data);
           if (migrated) {
-            store.state = migrated;
-            store.notify();
+            store.setState(migrated);
           } else toast('数据由更新版本创建，已按只读方式加载');
         } else {
           // 首次启动：服务端还没有数据文件，使用默认空状态进入应用。
@@ -441,8 +586,19 @@
   $('search-input').oninput = e => renderSearchResults(e.target.value);
   $('search-close').onclick = closeSearch;
   $('search-modal').onclick = e => { if (e.target.id === 'search-modal') closeSearch(); };
+  $('palette-input').oninput = e => { paletteIndex = 0; renderPalette(e.target.value); };
+  $('palette-input').onkeydown = paletteKey;
+  $('palette-modal').onclick = e => { if (e.target.id === 'palette-modal') closePalette(); };
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('search-modal').hidden) closeSearch();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      $('palette-modal').hidden ? openPalette() : closePalette();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (!$('palette-modal').hidden) closePalette();
+      if (!$('search-modal').hidden) closeSearch();
+    }
   });
 
   window.addEventListener('hashchange', render);
