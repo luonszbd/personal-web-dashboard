@@ -399,9 +399,19 @@
     e.target.value = '';
   };
 
-  $('btn-obsidian').onclick = () => {
-    const name = encodeURIComponent(store.getState().settings.vaultName || 'obsidian-vault');
-    location.href = 'obsidian://open?vault=' + name;
+  $('btn-obsidian').onclick = async () => {
+    let st = {};
+    try {
+      const res = await fetch('/api/obsidian/status', { cache: 'no-store' });
+      st = await res.json();
+    } catch (_) { /* 状态查询失败时退回按名称跳转 */ }
+    if (st.registered) {
+      const name = encodeURIComponent(st.vaultName || store.getState().settings.vaultName || 'obsidian-vault');
+      location.href = 'obsidian://open?vault=' + name;
+    } else {
+      toast('请先把 ' + (st.path || 'E:/dashboard/obsidian-vault') + ' 添加为 Obsidian 库，正在打开库管理…');
+      location.href = 'obsidian://choose-vault';
+    }
   };
   $('btn-quick').onclick = () => {
     if (currentRoute === 'calendar' || currentRoute === 'tasks') {

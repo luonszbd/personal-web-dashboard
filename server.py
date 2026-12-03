@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -221,8 +222,32 @@ class Handler(SimpleHTTPRequestHandler):
         raw = self.rfile.read(length).decode("utf-8")
         return json.loads(raw) if raw else {}
 
+    def obsidian_status(self):
+        """检查工作台 vault 是否已在 Obsidian 中注册。"""
+        target = str(vault_dir()).replace("\\", "/").rstrip("/").lower()
+        registry = Path(os.environ.get("APPDATA", "")) / "obsidian" / "obsidian.json"
+        registered, name, vaults = False, None, []
+        try:
+            raw = json.loads(registry.read_text(encoding="utf-8"))
+            for vid, info in (raw.get("vaults") or {}).items():
+                p = str(info.get("path") or "")
+                vaults.append({"id": vid, "path": p})
+                if p.replace("\\", "/").rstrip("/").lower() == target:
+                    registered, name = True, Path(p).name
+        except Exception:
+            pass
+        return {
+            "registered": registered,
+            "vaultName": name,
+            "path": str(vault_dir()),
+            "vaults": vaults,
+        }
+
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/obsidian/status":
+            self._json({"ok": True, **self.obsidian_status()})
+            return
         if path == "/api/state":
             self._json({"mode": "server", "data": load_data()})
             return
