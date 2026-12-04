@@ -532,22 +532,38 @@ def mirror_status():
 
 # 访问口令：为空表示不校验（仅本机 127.0.0.1 听命时安全）；--lan 时建议设置
 ACCESS_TOKEN = os.environ.get("WORKBENCH_TOKEN", "").strip()
+# 访问日志（排查局域网/手机连通性时用）：设置 WB_LOG=1 写入 .workbuddy/access.log
+ACCESS_LOG = (ROOT / ".workbuddy" / "access.log") if os.environ.get("WB_LOG") else None
 
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def log_error(self, fmt, *args):
+        self.log_message("ERR " + fmt, *args)
+
     def log_message(self, fmt, *args):
-        pass
+        if not ACCESS_LOG:
+            return
+        try:
+            with open(ACCESS_LOG, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} "
+                        f"{self.client_address[0]} {fmt % args}\n")
+        except Exception:
+            pass
 
     # ---- 手机/局域网访问控制 ----
     def _authed(self):
         """返回 (是否放行, 是否来自 URL 口令)。"""
         if not ACCESS_TOKEN:
             return True, False
-        # 本机访问不校验（桌面快捷方式/自动化照旧）
-        if self.client_address[0] in ("127.0.0.1", "::1"):
+        # 本机访问不校验（桌面快捷方式/自动化照旧）；仅当 Host 也指向本机时才豁免，
+        # 这样经隧道/反向代理转发进来的外部请求（Host 为公网域名）仍需口令。
+        host_hdr = (self.headers.get("Host") or "").split(":")[0].strip().lower()
+        if (not os.environ.get("WB_FORCE_TOKEN")
+                and self.client_address[0] in ("127.0.0.1", "::1")
+                and host_hdr in ("127.0.0.1", "localhost", "::1", "")):
             return True, False
         q = parse_qs(urlsplit(self.path).query)
         if (q.get("t") or [""])[0] == ACCESS_TOKEN:
@@ -805,6 +821,12 @@ if __name__ == "__main__":
         ACCESS_TOKEN = argv[i + 1] if len(argv) > i + 1 else ""
         del argv[i:i + 2]
     port = int(next((a for a in argv if a.isdigit()), 8765))
+    extra_ports = []
+    if "--ports" in argv:
+        i = argv.index("--ports")
+        if len(argv) > i + 1:
+            extra_ports = [int(p) for p in argv[i + 1].split(",") if p.strip().isdigit()]
+            extra_ports = [p for p in extra_ports if p != port]
 
     threading.Thread(target=summary_scheduler, daemon=True).start()
     shown_host = host if host != "0.0.0.0" else "127.0.0.1"
@@ -822,6 +844,13 @@ if __name__ == "__main__":
         print(f"LAN access: http://{lan_ips[0] if lan_ips else '<本机IP>'}:{port}"
               + (f"/?t={ACCESS_TOKEN}" if ACCESS_TOKEN else ""))
         print("访问口令: " + ("已启用" if ACCESS_TOKEN else "未启用（同一 Wi-Fi 下任何人可读写，建议加 --token）"))
+    for p in extra_ports:
+        try:
+            srv = ThreadingHTTPServer((host, p), Handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            print(f"Extra port: {p}")
+        except Exception as e:
+            print(f"Extra port {p} failed: {e}")
     print(f"Data file: {DATA_FILE}")
     print(f"Vault dir: {vault_dir()}")
     print("Daily summary scheduler: on (22:00)")
