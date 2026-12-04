@@ -8,7 +8,7 @@ import uuid
 from datetime import date, datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
@@ -530,12 +530,67 @@ def mirror_status():
     }
 
 
+# 访问口令：为空表示不校验（仅本机 127.0.0.1 听命时安全）；--lan 时建议设置
+ACCESS_TOKEN = os.environ.get("WORKBENCH_TOKEN", "").strip()
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def log_message(self, fmt, *args):
         pass
+
+    # ---- 手机/局域网访问控制 ----
+    def _authed(self):
+        """返回 (是否放行, 是否来自 URL 口令)。"""
+        if not ACCESS_TOKEN:
+            return True, False
+        # 本机访问不校验（桌面快捷方式/自动化照旧）
+        if self.client_address[0] in ("127.0.0.1", "::1"):
+            return True, False
+        q = parse_qs(urlsplit(self.path).query)
+        if (q.get("t") or [""])[0] == ACCESS_TOKEN:
+            return True, True
+        if self.headers.get("X-Workbench-Token") == ACCESS_TOKEN:
+            return True, False
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "wb_token" and v == ACCESS_TOKEN:
+                return True, False
+        return False, False
+
+    def _grant_cookie(self):
+        """URL 带对口令 → 下发 Cookie 并跳回干净地址。"""
+        q = parse_qs(urlsplit(self.path).query)
+        q.pop("t", None)
+        target = urlsplit(self.path).path
+        if q:
+            target += "?" + urlencode({k: v[0] for k, v in q.items()})
+        self.send_response(302)
+        self.send_header("Location", target or "/")
+        self.send_header("Set-Cookie",
+                         f"wb_token={ACCESS_TOKEN}; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly")
+        self.end_headers()
+
+    def _deny(self):
+        body = (
+            "<!doctype html><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>需要访问口令</title>"
+            "<style>body{font-family:system-ui;background:#1b1a26;color:#eee;"
+            "display:grid;place-items:center;height:100vh;margin:0}"
+            "input{font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid #555;"
+            "background:#262435;color:#fff;width:60vw;max-width:260px}"
+            "button{margin-left:8px;padding:10px 16px;border-radius:8px;border:0;background:#7c6cf5;color:#fff;font-size:15px}</style>"
+            "<form method='get'><input name='t' placeholder='输入访问口令' autofocus>"
+            "<button>进入</button></form>"
+        ).encode("utf-8")
+        self.send_response(401)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _json(self, obj, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -596,6 +651,13 @@ class Handler(SimpleHTTPRequestHandler):
         return {"status": "not_found"}
 
     def do_GET(self):
+        ok, via_query = self._authed()
+        if not ok:
+            self._deny()
+            return
+        if via_query:
+            self._grant_cookie()
+            return
         path = urlsplit(self.path).path
         parts = urlsplit(self.path)
         if path == "/api/agent/inbox":
@@ -628,6 +690,10 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        ok, _ = self._authed()
+        if not ok:
+            self._deny()
+            return
         path = urlsplit(self.path).path
         if path == "/api/agent/inbox":
             try:
@@ -716,9 +782,11 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    argv = sys.argv[1:]
     # CLI：python server.py --summary [YYYY-MM-DD] 只生成总结后退出（供定时自动化/补生成调用）
-    if len(sys.argv) > 1 and sys.argv[1] == "--summary":
-        day = sys.argv[2] if len(sys.argv) > 2 else None
+    if "--summary" in argv:
+        i = argv.index("--summary")
+        day = argv[i + 1] if len(argv) > i + 1 and not argv[i + 1].startswith("-") else None
         try:
             rec = run_daily_summary(day)
             print(json.dumps({"ok": True, "date": rec["date"],
@@ -727,10 +795,34 @@ if __name__ == "__main__":
         except Exception as e:
             print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
             sys.exit(1)
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+
+    host = "127.0.0.1"
+    if "--lan" in argv:
+        argv = [a for a in argv if a != "--lan"]
+        host = "0.0.0.0"
+    if "--token" in argv:
+        i = argv.index("--token")
+        ACCESS_TOKEN = argv[i + 1] if len(argv) > i + 1 else ""
+        del argv[i:i + 2]
+    port = int(next((a for a in argv if a.isdigit()), 8765))
+
     threading.Thread(target=summary_scheduler, daemon=True).start()
-    print(f"Workbench server: http://127.0.0.1:{port}")
+    shown_host = host if host != "0.0.0.0" else "127.0.0.1"
+    print(f"Workbench server: http://{shown_host}:{port}")
+    if host == "0.0.0.0":
+        lan_ips = []
+        try:
+            import socket
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            lan_ips = [s.getsockname()[0]]
+            s.close()
+        except Exception:
+            pass
+        print(f"LAN access: http://{lan_ips[0] if lan_ips else '<本机IP>'}:{port}"
+              + (f"/?t={ACCESS_TOKEN}" if ACCESS_TOKEN else ""))
+        print("访问口令: " + ("已启用" if ACCESS_TOKEN else "未启用（同一 Wi-Fi 下任何人可读写，建议加 --token）"))
     print(f"Data file: {DATA_FILE}")
     print(f"Vault dir: {vault_dir()}")
     print("Daily summary scheduler: on (22:00)")
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
