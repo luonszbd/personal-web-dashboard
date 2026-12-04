@@ -7,6 +7,24 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<!-- 启动过场：数据就绪后淡出，纯装饰 -->
+<div id="splash" class="splash" role="status" aria-live="polite">
+  <div class="splash-scene" aria-hidden="true">
+    <div class="splash-sun"></div>
+    <div class="splash-haze"></div>
+    <svg class="splash-gull" viewBox="0 0 44 16"><path d="M2 11 Q 12 1 22 11 Q 32 1 42 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <div class="splash-sea">
+      <span></span><span></span><span></span><span></span>
+    </div>
+  </div>
+  <div class="splash-copy">
+    <div class="splash-mark">个人工作台</div>
+    <div class="splash-sub">正在点亮今天</div>
+  </div>
+  <div class="splash-bar"><i></i></div>
+  <div class="splash-foot">本机数据 · 暮色海边</div>
+</div>
+
 <!-- 暮色海边背景层：纯装饰，不参与交互与数据 -->
 <div class="dusk-backdrop" aria-hidden="true">
   <div class="dusk-sky"></div>

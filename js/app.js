@@ -10,6 +10,22 @@
   WB.storage = storage;
   WB.toast = toast;
 
+  // 启动过场：数据就绪即淡出；最少展示 900ms 防闪烁，4s 兜底防卡死
+  const splashT0 = Date.now();
+  let splashClosed = false;
+  function hideSplash() {
+    if (splashClosed) return;
+    splashClosed = true;
+    const el = $('splash');
+    if (!el) return;
+    const wait = Math.max(0, 900 - (Date.now() - splashT0));
+    setTimeout(() => {
+      el.classList.add('is-done');
+      setTimeout(() => el.remove(), 700);
+    }, wait);
+  }
+  setTimeout(hideSplash, 4000);
+
   const MODULES = [
     { id: 'overview', name: '总览' },
     { id: 'calendar', name: '日历课表' },
@@ -318,6 +334,17 @@
       '<div style="height:18px"></div>' +
       '<div class="card trend-card"><h3 style="margin:0 0 8px;font-size:15px">近 7 日支出趋势</h3>' + trendSvg + '</div>' +
       '<div style="height:14px"></div>' +
+      '<div class="card aihot-card" id="ah-ov-card">' +
+        '<div class="card-head">' +
+          '<h3 style="margin:0;font-size:15px">AI 热榜</h3>' +
+          '<div class="card-head-actions">' +
+            '<button type="button" class="btn btn-quiet" id="ah-ov-refresh">刷新</button>' +
+            '<a class="btn btn-quiet" href="#/aihot">完整榜单</a>' +
+          '</div>' +
+        '</div>' +
+        '<div id="ah-ov-body"><p class="muted">读取中…</p></div>' +
+      '</div>' +
+      '<div style="height:14px"></div>' +
       '<div class="card"><h3 style="margin:0 0 8px;font-size:15px">今日任务' + (todayTasks.length ? ' · ' + todayTasks.length + ' 项' : '') + '</h3>' +
         (todayTasks.length ? todayTasks.slice(0, 5).map(t => {
           const overdue = (t.startAt || '').slice(0, 10) < today;
@@ -338,7 +365,68 @@
       '<div style="height:14px"></div>' +
       '<div class="card sum-card" id="sum-card"><h3 style="margin:0 0 8px;font-size:15px">今日总结</h3>' +
         '<div id="sum-body"><p class="muted">读取中…</p></div></div>';
+    loadAiHotCard();
     loadSummaryCard();
+  }
+
+  function ahEsc(s) {
+    return esc(s);
+  }
+
+  function ahSafeUrl(raw) {
+    const u = String(raw || '').trim();
+    return /^https?:\/\//i.test(u) ? u : '';
+  }
+
+  const AH_CAT_CLS = { '大模型': 'p-high', 'AI产品': 'p-mid', '行业动态': 'p-low' };
+
+  function loadAiHotCard() {
+    const body = $('ah-ov-body');
+    if (!body) return;
+    const refreshBtn = $('ah-ov-refresh');
+    if (refreshBtn) refreshBtn.onclick = () => loadAiHotCard();
+    fetch('/api/ai-hot', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(out => {
+        const rec = out && out.record;
+        const items = (rec && rec.items) || [];
+        if (!items.length) {
+          body.innerHTML = '<p class="muted">' +
+            (rec && rec.error ? '检索失败：' + ahEsc(rec.error) : '暂无榜单。热榜每天 08:00 自动抓取前一日十大热门。') +
+            '</p>';
+          return;
+        }
+        const top = items.slice(0, 5);
+        body.innerHTML =
+          '<div class="sum-overview" style="margin-bottom:8px">' +
+            '<span>榜单日期 ' + ahEsc(rec.date || out.date || '') + '</span>' +
+            '<span>共 ' + items.length + ' 条</span>' +
+          '</div>' +
+          '<ol class="aihot-list aihot-list-compact">' +
+          top.map(i => {
+            const cat = i.category || '行业动态';
+            const cls = AH_CAT_CLS[cat] || 'p-mid';
+            const srcs = (i.sources || []).map(s => {
+              const u = ahSafeUrl(s.url);
+              return u
+                ? '<a href="' + ahEsc(u) + '" target="_blank" rel="noopener noreferrer">' + ahEsc(s.name || '来源') + '</a>'
+                : ahEsc(s.name || '');
+            }).filter(Boolean).join(' · ');
+            return '<li class="aihot-item">' +
+              '<span class="aihot-rank">' + (i.rank || 0) + '</span>' +
+              '<div class="aihot-main">' +
+                '<div class="aihot-title">' + ahEsc(i.title || '') +
+                  ' <span class="tag ' + cls + '">' + ahEsc(cat) + '</span></div>' +
+                (i.summary ? '<div class="aihot-summary">' + ahEsc(i.summary) + '</div>' : '') +
+                (srcs ? '<div class="aihot-src">来源：' + srcs + '</div>' : '') +
+              '</div></li>';
+          }).join('') +
+          '</ol>' +
+          '<div style="margin-top:10px"><a class="btn btn-quiet" href="#/aihot">查看全部 ' + items.length + ' 条 →</a></div>';
+      })
+      .catch(() => {
+        body.innerHTML = '<p class="muted">AI 热榜服务不可用（本地服务未运行）。</p>';
+      });
   }
 
   function sumItem(text) {
@@ -585,6 +673,7 @@
     }
     $('onboarding').hidden = false;
     showTip();
+    hideSplash();
   }
 
   function showTip() {
@@ -605,6 +694,7 @@
     $('onboarding').hidden = true;
     $('app').hidden = false;
     render();
+    hideSplash();
   }
 
   $('onb-authorize').onclick = async () => {
