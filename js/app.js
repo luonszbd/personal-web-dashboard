@@ -11,20 +11,80 @@
   WB.toast = toast;
 
   // 启动过场：数据就绪即淡出；最少展示 900ms 防闪烁，4s 兜底防卡死
+  // ---- 启动过场：点击进入；时长/音效在此调整 ----
+  const SPLASH = {
+    exitMs: 900,     // 转场时长（ms）
+    sound: true,     // 进入音效（WebAudio 合成，无外部资源）
+    minShowMs: 1200  // 最短展示，防误触秒进
+  };
+  window.WB = window.WB || {};
+  window.WB.splash = SPLASH;
+  document.body.classList.add('splash-lock');
+
   const splashT0 = Date.now();
-  let splashClosed = false;
-  function hideSplash() {
-    if (splashClosed) return;
-    splashClosed = true;
-    const el = $('splash');
-    if (!el) return;
-    const wait = Math.max(0, 900 - (Date.now() - splashT0));
-    setTimeout(() => {
-      el.classList.add('is-done');
-      setTimeout(() => el.remove(), 700);
-    }, wait);
+  let splashDismissed = false;
+
+  function playEnterSound() {
+    if (!SPLASH.sound) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const t0 = ctx.currentTime;
+      // 海浪式掠过：噪声 + 带通扫频
+      const len = Math.floor(ctx.sampleRate * 1.25);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q = 1.15;
+      bp.frequency.setValueAtTime(260, t0);
+      bp.frequency.exponentialRampToValueAtTime(2400, t0 + 0.42);
+      bp.frequency.exponentialRampToValueAtTime(300, t0 + 1.15);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t0);
+      ng.gain.exponentialRampToValueAtTime(0.26, t0 + 0.13);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.2);
+      noise.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
+      noise.start(t0); noise.stop(t0 + 1.3);
+      // 海风铃：三个递衰正弦
+      [523.25, 783.99, 1046.5].forEach((f, i) => {
+        const o = ctx.createOscillator();
+        o.type = 'sine'; o.frequency.value = f;
+        const og = ctx.createGain();
+        const at = t0 + 0.16 + i * 0.07;
+        og.gain.setValueAtTime(0.0001, at);
+        og.gain.exponentialRampToValueAtTime(0.2 / (i + 1), at + 0.05);
+        og.gain.exponentialRampToValueAtTime(0.0001, at + 1.5 + i * 0.12);
+        o.connect(og); og.connect(ctx.destination);
+        o.start(at); o.stop(at + 1.8 + i * 0.12);
+      });
+      setTimeout(() => { ctx.close().catch(() => {}); }, 2800);
+    } catch (e) { /* 静默失败，不影响进入 */ }
   }
-  setTimeout(hideSplash, 4000);
+
+  function dismissSplash() {
+    if (splashDismissed) return;
+    const elapsed = Date.now() - splashT0;
+    if (elapsed < SPLASH.minShowMs) {
+      setTimeout(dismissSplash, SPLASH.minShowMs - elapsed);
+      return;
+    }
+    splashDismissed = true;
+    const el = $('splash');
+    document.body.classList.remove('splash-lock');
+    if (!el) return;
+    playEnterSound();
+    el.style.setProperty('--splash-exit', SPLASH.exitMs + 'ms');
+    el.classList.add('is-leaving');
+    const app = $('app');
+    if (app && !app.hidden) app.classList.add('app-in');
+    setTimeout(() => el.remove(), SPLASH.exitMs + 120);
+  }
+  const splashEl = $('splash');
+  if (splashEl) splashEl.addEventListener('click', dismissSplash);
 
   const MODULES = [
     { id: 'overview', name: '总览' },
@@ -673,7 +733,6 @@
     }
     $('onboarding').hidden = false;
     showTip();
-    hideSplash();
   }
 
   function showTip() {
@@ -694,7 +753,7 @@
     $('onboarding').hidden = true;
     $('app').hidden = false;
     render();
-    hideSplash();
+    if (splashDismissed) $('app').classList.add('app-in');
   }
 
   $('onb-authorize').onclick = async () => {
@@ -762,6 +821,13 @@
   $('palette-input').onkeydown = paletteKey;
   $('palette-modal').onclick = e => { if (e.target.id === 'palette-modal') closePalette(); };
   document.addEventListener('keydown', e => {
+    if (!splashDismissed) {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        dismissSplash();
+      }
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       $('palette-modal').hidden ? openPalette() : closePalette();
