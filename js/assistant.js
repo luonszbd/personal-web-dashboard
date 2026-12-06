@@ -776,5 +776,11 @@
     }
   });
 
-  WB.Assistant = { open, close, importFile: () => $('ai-file').click(), importText, handleFiles, readTextFromFile: fileToText, dedupeTasks };
+  WB.Assistant = {
+    open, close,
+    importFile: () => $('ai-file').click(),
+    importText, handleFiles, readTextFromFile: fileToText, dedupeTasks,
+    // 控制台查看当前模型：WB.Assistant.modelInfo()（需先打开过 AI 助手）
+    modelInfo: () => (model ? { id: model.id, name: model.name, vendor: model.vendor } : null)
+  };
 })(window);
